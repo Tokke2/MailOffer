@@ -15,4 +15,6 @@ Sammanfattning av stående hårda regler för **E-postofferten (`MailOffer`)**:
 9. **EN standardbranch även efter chattbyte** (`arena/447b9635-mailoffer`) – aldrig ny sidobranch per chatt, aldrig `main`.
 10. **Autouppdatering kl. 00:00 varje dag**: hittas en ny release installeras den tyst (ingen dialog), backupen tas bort vid lyckad installation och appen startar om tyst; kan stängas av med `auto_midnight_update`.
 11. **`::ruta::`-väljaren endast i appar som hade den i `ttk`-versionen** (E-postofferten hade den).
-12. **10-meddelanderegeln**: skriv alltid ut 10 helt nya, ej återbrukade förslag direkt i chatten var 10:e chattmeddelande och spara i `docs/forslagslogg.md`.
+12. **Automatisk omstart efter ALLA uppdateringar** (`auto_restart_after_update`, standard på) – omstart får aldrig stoppas av "stäng till brickan".
+13. **Avancerat dagligt loggsystem**: max **3 aktiva loggfiler per dag** (`app.log`, `startup.log`, `errors.log`), rotation till `logs/archive/YYYY-MM-DD/` (aldrig `.log.1`), arkiv raderas efter 7 dagar och `errors.log` håller alla aktiva fel.
+14. **10-meddelanderegeln**: skriv alltid ut 10 helt nya, ej återbrukade förslag direkt i chatten var 10:e chattmeddelande och spara i `docs/forslagslogg.md`.

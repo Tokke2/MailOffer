@@ -48,16 +48,34 @@ class ReleaseAndPersistentRulesTests(unittest.TestCase):
             "00:00-autouppdatering",
             "should_midnight_auto_update",
             "auto_midnight_update",
+            "auto_restart_after_update",
+            "MAX_ACTIVE_LOG_FILES = 3",
+            "errors.log",
+            "7 dagar",
         ):
             self.assertIn(required_phrase, agents_text)
 
         copilot_text = (ROOT / ".github/copilot-instructions.md").read_text(
             encoding="utf-8"
         )
-        for phrase in ("gh pr create", "00:00", "auto_midnight_update", "::ruta::"):
+        for phrase in (
+            "gh pr create",
+            "00:00",
+            "auto_midnight_update",
+            "::ruta::",
+            "auto_restart_after_update",
+            "max 3 aktiva loggfiler",
+        ):
             self.assertIn(phrase, copilot_text)
         claude_text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-        for phrase in ("ALDRIG merga", "00:00", "standardbranch", "::ruta::"):
+        for phrase in (
+            "ALDRIG merga",
+            "00:00",
+            "standardbranch",
+            "::ruta::",
+            "auto_restart_after_update",
+            "3 aktiva loggfiler",
+        ):
             self.assertIn(phrase, claude_text)
 
         forslag_25 = (ROOT / "docs/25-produktforslag.md").read_text(encoding="utf-8")

@@ -33,7 +33,7 @@ Fixar mot v3.4:
 - Korrekt __all__ (inkl. shutdown_logging/flush_logging)
 
 Funktioner (spec §15):
-- RotatingFileHandler: 5 MB per fil, 5 backup-filer
+- DailySizeRotatingHandler: 5 MB per fil, roterar till logs/archive/YYYY-MM-DD/
 - StreamHandler för konsol (endast i dev/debug-läge)
 - Enhetligt format: %(asctime)s | %(levelname)-8s | %(name)-25s | %(message)s
 - UTF-8 encoding alltid
@@ -83,7 +83,11 @@ import traceback
 from logging.handlers import (
     QueueHandler,
     QueueListener,
-    RotatingFileHandler,
+)
+
+from core.daily_logs import (
+    DailySizeRotatingHandler,
+    MAX_ACTIVE_LOG_FILES,
 )
 from pathlib import Path
 from typing import Any, Callable, List, Optional
@@ -93,8 +97,13 @@ from typing import Any, Callable, List, Optional
 # ═══════════════════════════════════════════════════════════════════════════
 
 LOG_FILENAME = "app.log"
+# Rotation sker till logs/archive/YYYY-MM-DD/ (aldrig app.log.1/.2) sa att
+# dagen har hogst MAX_ACTIVE_LOG_FILES = 3 aktiva filer: app.log,
+# startup.log och errors.log. Se core/daily_logs.py + AGENTS.md §14.
 MAX_LOG_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
-BACKUP_COUNT = 5
+#: Behalls for bakåtkompatibilitet i publika importer; används inte längre
+#: för att skapa extra aktiva .log.N-filer på disken.
+BACKUP_COUNT = MAX_ACTIVE_LOG_FILES
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)-25s | %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -157,7 +166,7 @@ def setup_logging(
 
     Effekter:
     - Skapar log_dir om den saknas (ingen omdirigering till temp)
-    - Lägger till RotatingFileHandler (5 MB, 5 backups) via bakgrundskö
+    - Lägger till DailySizeRotatingHandler (5 MB, roterar till dagens arkiv) via bakgrundskö
     - Lägger till StreamHandler om debug=True
     - Sätter sys.excepthook för ohanterade exceptions
     - Aktiverar dev-läge om debug=True
@@ -619,10 +628,12 @@ def list_log_files(log_dir: Path) -> List[Path]:
     if base.exists():
         files.append(base)
 
+    # Äldre .log.N-filer kan finnas kvar från tidigare versioner; de
+    # listas men skapas aldrig nya (max 3 aktiva filer per dag).
     for index in range(1, BACKUP_COUNT + 1):
-        backup = log_dir / f"{LOG_FILENAME}.{index}"
-        if backup.exists():
-            files.append(backup)
+        legacy = log_dir / f"{LOG_FILENAME}.{index}"
+        if legacy.exists():
+            files.append(legacy)
 
     files.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     return files
@@ -648,8 +659,12 @@ def _add_file_handler(
 ) -> Optional[logging.Handler]:
     """Open eagerly so denied writes surface during startup, not silently later."""
     try:
-        handler = logging.FileHandler(
-            filename=log_file, mode="a", encoding="utf-8", delay=False,
+        handler = DailySizeRotatingHandler(
+            filename=log_file,
+            max_bytes=MAX_LOG_SIZE_BYTES,
+            mode="a",
+            encoding="utf-8",
+            delay=False,
         )
     except OSError as exc:
         raise OSError(f"Kunde inte skriva loggfilen {log_file}. Kontrollera skrivbehörighet och diskutrymme.") from exc

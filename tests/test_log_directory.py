@@ -36,7 +36,9 @@ class LogDirectoryTests(unittest.TestCase):
             self.assertEqual(mkdir.call_count, 1)
 
     def test_file_open_failure_is_reported_without_temp_fallback(self):
-        with mock.patch('core.logger.logging.FileHandler', side_effect=PermissionError('denied')) as handler, mock.patch('tempfile.gettempdir', side_effect=AssertionError('No TEMP logs')):
+        # Loggfilen öppnas av DailySizeRotatingHandler (en FileHandler som
+        # roterar till dagens arkiv) – felet måste bubbla upp på samma sätt.
+        with mock.patch('core.logger.DailySizeRotatingHandler', side_effect=PermissionError('denied')) as handler, mock.patch('tempfile.gettempdir', side_effect=AssertionError('No TEMP logs')):
             with self.assertRaisesRegex(OSError, 'skrivbehörighet'):
                 _add_file_handler(Path('/app/logs/email_app.log'), logging.INFO, logging.Formatter())
             handler.assert_called_once()

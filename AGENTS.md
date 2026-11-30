@@ -69,6 +69,18 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 ## 12. HÅRD REGEL – `::ruta::`-val endast i appar som hade det i `ttk`-versionen
 - `::ruta::`-väljaren (13 glastyper) ska finnas i **alla appar som hade `::ruta::` i sin `ttk`-version** – E-postofferten hade det, så väljaren ska finnas både i sändflödets Steg 1 och i Mall-wizarden. Appar som aldrig haft `::ruta::` ska **inte** få väljaren påtvingad.
 
-## 13. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)
+## 13. HÅRD REGEL – Automatisk omstart och start efter ALLA uppdateringar
+- När en GitHub-uppdatering installerats klart (inga fel, minst en fil kopierad) ska appen **automatiskt starta om** – användaren ska aldrig behöva starta om manuellt. Inställningen `auto_restart_after_update` (standard **på**) styr detta i *Inställningar → 🔄 Uppdateringar*.
+- Omstarten får **aldrig** stoppas av "stäng till brickan": `_restart_app()` sätter `_restarting_for_relaunch = True` och `closeEvent` släpper då igenom stängningen.
+- Före omstarten sparas arbetsläget i `update-session.json` (utan lösenord) och återställs i den nya instansen; `main.pyw` väntar tills single-instance-låset är släppt innan ersättaren startas med `CREATE_NO_WINDOW`.
+- Samma automatiska omstart gäller efter språkbyte, återställning av säkerhetskopia och manuellt vald uppdateringsinstallation.
+
+## 14. HÅRD REGEL – Avancerat dagligt loggsystem: max 3 aktiva filer/dag + samlad aktiv fellogg
+- Dagens aktiva loggar i `logs/` är **högst 3 filer**: `app.log`, `startup.log` och `errors.log` (`MAX_ACTIVE_LOG_FILES = 3` i `core/daily_logs.py`).
+- `app.log` roterar vid 5 MB **till `logs/archive/YYYY-MM-DD/`** via `DailySizeRotatingHandler` – aldrig till `app.log.1`/`app.log.2`, så antalet aktiva filer aldrig ökar. Rester från gamla rotationer flyttas dit av `archive_stray_logs()`.
+- Gårdagens loggar arkiveras verifierat (zip + innehållskontroll) och **raderas efter 7 dagar** (`RETENTION_DAYS = 7`, `prune_archived_logs`). Underhållet körs vid start, varje timme (`_log_maintenance_timer`) och via `run_daily_log_maintenance()`.
+- `errors.log` är den **samlade felloggen med alla aktiva, ej åtgärdade fel** och arkiveras aldrig medan fel är öppna. När ett fel åtgärdats (automatiskt verifierat eller via `✅ Rensa åtgärdade fel`) tas det bort ur `errors.log` – se §7.
+
+## 15. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)
 - Efter **var 10:e chattmeddelande** ska en ny lista på **10 helt nya förbättringsförslag** (aldrig återbrukade från tidigare omgångar i `docs/forslagslogg.md`, `docs/25-produktforslag.md` eller `docs/VAD-SAKNAS.md`) **alltid skrivas ut direkt i chatten** och loggas i `docs/forslagslogg.md`.
 - Likaså ska begärda 25-listor med nya funktioner som konkurrenter saknar och användare efterfrågar **alltid skrivas ut i chatten** och bokföras så att de aldrig återbrukas senare.

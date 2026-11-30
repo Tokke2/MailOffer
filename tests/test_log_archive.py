@@ -158,11 +158,14 @@ class MidnightUpdateSettingsTests(unittest.TestCase):
             self.assertEqual(
                 str(settings.get("last_midnight_auto_update_date", "")), ""
             )
+            self.assertTrue(settings.get("auto_restart_after_update", True))
+            settings.set("auto_restart_after_update", "nej")
             settings.set("auto_midnight_update", "nej")
             settings.set("last_midnight_auto_update_date", "2026-10-19")
             settings.save()
             reloaded = SettingsManager(Path(td))
             self.assertIsInstance(reloaded.get("auto_midnight_update"), bool)
+            self.assertIsInstance(reloaded.get("auto_restart_after_update"), bool)
             self.assertEqual(
                 reloaded.get("last_midnight_auto_update_date"), "2026-10-19"
             )

@@ -207,6 +207,9 @@ def get_defaults() -> Dict[str, Any]:
         # nycklar (request_receipts m.fl.).
         "auto_update_check": True,
         "auto_midnight_update": True,
+        # Starta om direkt när en uppdatering installerats (alltid på som
+        # standard – användaren ska aldrig behöva starta om manuellt).
+        "auto_restart_after_update": True,
         "last_update_check": "",
         "last_midnight_auto_update_date": "",
         "installed_release_fingerprint": "",
@@ -577,6 +580,8 @@ class SettingsManager:
             "auto_update_check",
             # 00:00-autouppdatering varje dag (installerar tyst om ny finns)
             "auto_midnight_update",
+            # Automatisk omstart direkt efter varje uppdatering
+            "auto_restart_after_update",
         ]
         for key in bool_fields:
             try:

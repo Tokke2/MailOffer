@@ -1110,6 +1110,9 @@ class MainWindow(QMainWindow):
         # 00:00-autouppdatering: installera tyst utan dialoger om ny finns.
         self._update_check_auto_install = False
         self._update_install_silent = False
+        # Sätts när en omstart är beställd – closeEvent får då inte
+        # avbryta med "stäng till brickan".
+        self._restarting_for_relaunch = False
         self._pending_update_info: Any = None
         self._update_progress: Optional[QProgressDialog] = None
 
@@ -1171,6 +1174,12 @@ class MainWindow(QMainWindow):
         self._cache_cleanup_timer.setTimerType(Qt.TimerType.VeryCoarseTimer)
         self._cache_cleanup_timer.start(600_000)
         QTimer.singleShot(8000, self._run_cache_cleanup)
+        # Dagligt loggunderhåll (max 3 aktiva filer/dag + 7-dagarsarkiv).
+        self._log_maintenance_timer = QTimer(self)
+        self._log_maintenance_timer.setTimerType(Qt.TimerType.VeryCoarseTimer)
+        self._log_maintenance_timer.timeout.connect(self._run_daily_log_maintenance)
+        self._log_maintenance_timer.start(3_600_000)
+        QTimer.singleShot(10_000, self._run_daily_log_maintenance)
         self._restore_update_session()
         self._setup_draft_autosave()
         self._automatic_backup_timer = QTimer(self)
@@ -2440,6 +2449,19 @@ class MainWindow(QMainWindow):
             )
             return
         os.environ["EMAILAPP_RELAUNCH_BACKGROUND"] = "1" if not self.isVisible() or self.isMinimized() else "0"
+        # Automatisk omstart efter ALLA uppdateringar (standard på). Stängs
+        # det av visar vi en tydlig uppmaning i stället för att tyst låta
+        # användaren sitta kvar med gamla filer i minnet.
+        if not bool(self.settings.get("auto_restart_after_update", True)):
+            log.info("Automatisk omstart avstängd – uppdateringen kräver manuell omstart")
+            self._status(
+                tr(
+                    "update.restart_manual_hint",
+                    count=int(getattr(self, "_last_installed_file_count", 0) or 0),
+                ),
+                "warning",
+            )
+            return
         self._restart_app()
 
     def _restore_update_session(self):
@@ -2702,6 +2724,23 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tr("app.window_title"), tr("restart.failed"))
             return
         os.environ["EMAILAPP_RELAUNCH"] = "1"
+        # Stängning till brickan får ALDRIG stoppa en beställd omstart
+        # (t.ex. efter en uppdatering). Flaggan gör att closeEvent
+        # accepterar stängningen i stället för att bara gömma fönstret.
+        self._restarting_for_relaunch = True
+        self._save_draft_at_exit()
+        try:
+            self.save_geometry()
+        except Exception:
+            log.debug("Kunde inte spara geometri vid omstart", exc_info=True)
+        try:
+            self._close_update_progress()
+        except Exception:
+            pass
+        try:
+            self.hide()
+        except Exception:
+            pass
         log.info("Omstart begärd (EMAILAPP_RELAUNCH=1) – avslutar instansen.")
         app.exit(0)
 
@@ -5554,7 +5593,9 @@ class MainWindow(QMainWindow):
         view_row.addWidget(self._log_mode_errors_btn)
 
         self._log_archive_info = QLabel(
-            "📦 Äldre dagar arkiveras automatiskt i logs/archive/ (rensas efter 7 dagar) · Fixade fel rensas automatiskt"
+            "📦 Max 3 aktiva loggfiler per dag (app.log · startup.log · errors.log) · "
+            "äldre dagar arkiveras i logs/archive/ och rensas efter 7 dagar · "
+            "åtgärdade fel rensas automatiskt ur errors.log"
         )
         self._log_archive_info.setStyleSheet(
             f"color: {self._c().get('text_secondary', '')}; font-size: 9pt;"
@@ -6417,6 +6458,11 @@ class MainWindow(QMainWindow):
                 "auto_midnight_update", tr("update.auto_midnight")
             )
         )
+        layout.addWidget(
+            self._make_settings_checkbox(
+                "auto_restart_after_update", tr("update.auto_restart")
+            )
+        )
 
         self._lbl_last_check = QLabel("")
         self._lbl_last_check.setProperty("cssClass", "muted")
@@ -7186,6 +7232,28 @@ class MainWindow(QMainWindow):
             log.exception("Cacherensning misslyckades")
             if manual:
                 self._status("Cacherensning misslyckades – se loggen.", "error")
+
+    def _run_daily_log_maintenance(self) -> None:
+        """Dagligt loggunderhåll: max 3 aktiva filer, arkiv 7 dagar.
+
+        Flyttar rester från gamla ``app.log.N``-rotationer till
+        ``logs/archive/YYYY-MM-DD/`` och rensar arkiv äldre än 7 dagar.
+        Den samlade felloggen (``errors.log``) lämnas orörd – aktiva fel
+        får aldrig försvinna.
+        """
+        try:
+            from core.daily_logs import run_daily_log_maintenance
+
+            summary = run_daily_log_maintenance(self._base_dir() / "logs")
+            if summary.get("archived") or summary.get("pruned"):
+                log.info(
+                    "Dagligt loggunderhåll: %s arkiverade, %s rensade, %s aktiva filer",
+                    summary.get("archived", 0),
+                    summary.get("pruned", 0),
+                    summary.get("active", 0),
+                )
+        except Exception:
+            log.debug("Dagligt loggunderhåll hoppades över", exc_info=True)
 
     def _run_automatic_backup(self):
         from core.auto_backup import run_due_backup
@@ -8711,6 +8779,15 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802
         self._save_draft_at_exit()
+        if getattr(self, "_restarting_for_relaunch", False) is True:
+            # Omstart är redan beställd (uppdatering, språkbyte, återställning):
+            # släpp igenom stängningen så att ny instans kan startas.
+            try:
+                self.save_geometry()
+            except Exception:
+                pass
+            event.accept()
+            return
         if self.settings.get("close_to_tray", True):
             event.ignore()
             if self._can_hide_to_tray():

@@ -502,6 +502,56 @@ class TestUpdateDeferralUi(unittest.TestCase):
         status.assert_called_once()
         self.assertFalse(win._update_install_silent)
 
+    def test_restart_is_never_stopped_by_close_to_tray(self) -> None:
+        """Automatisk omstart efter uppdatering får inte fastna i brickan."""
+        from PyQt6.QtGui import QCloseEvent
+
+        win = self._make_window()
+        win.settings.set("close_to_tray", True)  # standardläget
+        with mock.patch.object(win, "save_geometry"), mock.patch.object(
+            win, "_save_draft_at_exit"
+        ), mock.patch("ui.main_window.QApplication.instance") as instance:
+            instance.return_value = mock.Mock()
+            win._restart_app()
+            instance.return_value.exit.assert_called_once_with(0)
+        event = QCloseEvent()
+        event.ignore()
+        win.closeEvent(event)
+        self.assertTrue(event.isAccepted(), "omstart måste släppas igenom")
+
+    def test_update_finishes_with_automatic_restart(self) -> None:
+        win = self._make_window()
+        win.settings.set("auto_restart_after_update", True)
+        win.settings.set("close_to_tray", True)
+        with mock.patch.object(win, "_finish_update_restart") as restart:
+            win._on_update_installed(
+                {"copied": ["main.pyw"], "errors": [], "fingerprint": "fp-1"}
+            )
+            restart.assert_called_once()
+
+    def test_update_can_skip_restart_when_disabled(self) -> None:
+        win = self._make_window()
+        win.settings.set("auto_restart_after_update", False)
+        with mock.patch.object(win, "_restart_app") as restart, mock.patch.object(
+            win, "_status"
+        ), mock.patch("core.update_session.save_session"):
+            win._finish_update_restart()
+            restart.assert_not_called()
+
+    def test_log_maintenance_timer_and_three_active_files(self) -> None:
+        win = self._make_window()
+        self.assertTrue(win._log_maintenance_timer.isActive())
+        self.assertEqual(win._log_maintenance_timer.interval(), 3_600_000)
+        logs = win._base_dir() / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "app.log.1").write_text("gammal", encoding="utf-8")
+        with mock.patch("ui.main_window.log") as log_mock:
+            win._run_daily_log_maintenance()
+        self.assertFalse((logs / "app.log.1").exists())
+        from core.daily_logs import MAX_ACTIVE_LOG_FILES, active_log_file_count
+
+        self.assertLessEqual(active_log_file_count(logs), MAX_ACTIVE_LOG_FILES)
+
     def test_settings_has_midnight_auto_update_checkbox(self) -> None:
         win = self._make_window()
         checkbox = win._settings_widgets.get("auto_midnight_update")

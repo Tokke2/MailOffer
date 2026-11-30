@@ -8,4 +8,6 @@ Läs och följ alla permanenta hårda regler i `AGENTS.md` och `docs/forslagslog
 - Inget terminalfönster varken vid start eller skanning (`CREATE_NO_WINDOW`) och starta alltid minimerat.
 - Ta bort uppdateringsbackup vid lyckad uppdatering; arkivera gårdagens loggar och radera arkiv efter 7 dagar; ta bort åtgärdade fel ur aktiv `logs/errors.log`.
 - `::ruta::`-väljaren finns endast i appar som hade den i `ttk`-versionen (E-postofferten hade den) – tvinga aldrig på appar som saknat den.
+- Automatisk omstart efter alla uppdateringar (`auto_restart_after_update`, standard på) – `closeEvent` får aldrig stoppa en beställd omstart.
+- Avancerat dagligt loggsystem: max 3 aktiva loggfiler per dag (app.log, startup.log, errors.log), rotation till `logs/archive/YYYY-MM-DD/` (aldrig `.log.1`), arkiv raderas efter 7 dagar, `errors.log` håller alla aktiva fel.
 - Var 10:e chattmeddelande: skriv alltid ut 10 helt nya, ej återbrukade förslag direkt i chatten och logga dem i `docs/forslagslogg.md`. 25-listor med nya konkurrentförslag skrivs alltid direkt i chatten och sparas i `docs/25-produktforslag.md`.
