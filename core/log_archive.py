@@ -16,6 +16,10 @@ import tempfile
 import zipfile
 
 RETENTION_DAYS = 7
+#: Största loggfil som läses in i minnet för arkivering. Större filer
+#: hoppas över (och rapporteras) i stället för att riskera MemoryError på
+#: maskiner med litet ledigt RAM.
+MAX_ARCHIVE_READ_BYTES = 16 * 1024 * 1024
 _ARCHIVE_NAME = re.compile(
     r'.+\.log(?:\.\d+)?(?:-[0-9a-f]{16})?\.(?:zip|gz)|.+\.log(?:\.\d+)?',
     re.IGNORECASE,
@@ -170,16 +174,21 @@ def archive_logs(directory, today=None, *, eligible=None, prepared=None, rewritt
             continue
         if source.name == f'native-crash-{os.getpid()}.log':
             continue  # faulthandler owns this live descriptor
-        if source.stat().st_size > 50 * 1024 * 1024:
-            skipped.add((source.name, 'filen är större än 50 MB'))
+        if source.stat().st_size > MAX_ARCHIVE_READ_BYTES:
+            skipped.add((source.name, f'filen är större än {MAX_ARCHIVE_READ_BYTES // (1024 * 1024)} MB'))
             continue
         with _exclusive(source) as stream:
             if stream is None:
                 skipped.add((source.name, 'filen används eller saknar skrivbehörighet; nytt försök senare'))
                 continue
-            raw = stream.read(50 * 1024 * 1024 + 1)
-            if len(raw) > 50 * 1024 * 1024:
-                skipped.add((source.name, 'filen är större än 50 MB'))
+            try:
+                raw = stream.read(MAX_ARCHIVE_READ_BYTES + 1)
+            except MemoryError:
+                # Minnepress: lämna filen orörd hellre än att krascha arkiveringen.
+                skipped.add((source.name, 'minnet räckte inte just nu; nytt försök senare'))
+                continue
+            if len(raw) > MAX_ARCHIVE_READ_BYTES:
+                skipped.add((source.name, f'filen är större än {MAX_ARCHIVE_READ_BYTES // (1024 * 1024)} MB'))
                 continue
             if eligible is not None and not eligible(source, raw):
                 continue  # collector must persist all errors before removing source records

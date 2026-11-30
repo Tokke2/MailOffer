@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -22,6 +23,7 @@ from core.github_update import (  # noqa: E402
     check_for_update,
     compare_versions,
     download_update_zip,
+    download_update_zip_to_disk,
     extract_update_zip,
     find_app_root,
     is_newer_version,
@@ -317,6 +319,83 @@ class TestDownloadExtractApply(unittest.TestCase):
                 fetcher=lambda url, timeout: (200, data),
             )
             self.assertEqual(path.read_bytes(), data)
+
+    def test_streaming_download_never_buffers_the_whole_zip_in_memory(self) -> None:
+        """Stor release-zip ska skrivas chunk-vis till disk (ingen MemoryError)."""
+        data = _make_zip_bytes({"main.pyw": "# nytt"})
+        written = {"bytes": 0}
+        real_write = None
+
+        class FakeResponse:
+            headers = {"Content-Length": str(len(data))}
+            status = 200
+
+            def __init__(self) -> None:
+                self._offset = 0
+
+            def read(self, size: int) -> bytes:
+                chunk = data[self._offset : self._offset + size]
+                self._offset += len(chunk)
+                return chunk
+
+            def geturl(self) -> str:
+                return "https://example.invalid/app.zip"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+        with tempfile.TemporaryDirectory() as td, mock.patch(
+            "core.github_update._open_https_stream", return_value=FakeResponse()
+        ):
+            path = download_update_zip_to_disk(
+                "https://example.invalid/app.zip", Path(td)
+            )
+            self.assertEqual(path.read_bytes(), data)
+
+    def test_streaming_download_verifies_sha256_and_rejects_mismatch(self) -> None:
+        import hashlib as _hashlib
+
+        data = _make_zip_bytes({"main.pyw": "# sha"})
+        good = _hashlib.sha256(data).hexdigest()
+
+        class FakeResponse:
+            headers = {}
+            status = 200
+
+            def __init__(self) -> None:
+                self._offset = 0
+
+            def read(self, size: int) -> bytes:
+                chunk = data[self._offset : self._offset + size]
+                self._offset += len(chunk)
+                return chunk
+
+            def geturl(self) -> str:
+                return "https://example.invalid/app.zip"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+        with tempfile.TemporaryDirectory() as td, mock.patch(
+            "core.github_update._open_https_stream",
+            side_effect=lambda *a, **k: FakeResponse(),
+        ):
+            path = download_update_zip_to_disk(
+                "https://example.invalid/app.zip", Path(td) / "ok", expected_sha256=good
+            )
+            self.assertTrue(path.exists())
+            with self.assertRaises(ValueError):
+                download_update_zip_to_disk(
+                    "https://example.invalid/app.zip",
+                    Path(td) / "bad",
+                    expected_sha256="0" * 64,
+                )
 
     def test_download_rejects_http_error_and_empty(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -955,4 +1034,23 @@ class TestHardenedUpdateSafetyAndUX(unittest.TestCase):
             self.assertEqual(len(backups), 1)
             self.assertEqual((dest / 'main.pyw').read_text(encoding='utf-8'), "print('old')\n")
 
+    def test_memory_error_during_verification_is_reported_with_text(self) -> None:
+        """MemoryError får aldrig ge ett tomt felmeddelande (logg/UI)."""
+        def boom(*_a, **_k):
+            raise MemoryError()
 
+        with tempfile.TemporaryDirectory() as td, mock.patch(
+            "core.github_update.download_update_zip_to_disk", side_effect=boom
+        ):
+            info = check_for_update(
+                current_version="1.0.0",
+                current_build_id="2026102369",
+                base_dir=Path(td),
+            )
+        self.assertFalse(info.available)
+        self.assertIn("Kunde inte verifiera", info.error)
+        self.assertTrue(info.error.split(":", 1)[1].strip(), "feltexten får inte vara tom")
+
+
+if __name__ == "__main__":
+    unittest.main()

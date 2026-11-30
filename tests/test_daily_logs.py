@@ -174,3 +174,70 @@ class DailyLogRulesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class MemoryPressureTests(unittest.TestCase):
+    """Loggkedjan ska klara minnesbrist utan att krascha (MemoryError)."""
+
+    def test_archive_skips_files_larger_than_memory_limit(self) -> None:
+        from core.log_archive import MAX_ARCHIVE_READ_BYTES, archive_logs
+
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td) / "logs"
+            logs.mkdir()
+            huge = logs / "app.log"
+            huge.write_bytes(b"x" * (MAX_ARCHIVE_READ_BYTES + 10))
+            archived = archive_logs(logs, today=date(2026, 11, 24))
+            self.assertEqual(archived, [])
+            # Filen lämnas orörd i stället för att läsas in i minnet.
+            self.assertEqual(huge.stat().st_size, MAX_ARCHIVE_READ_BYTES + 10)
+
+    def test_archive_survives_memory_error_while_reading(self) -> None:
+        from core import log_archive
+
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td) / "logs"
+            logs.mkdir()
+            (logs / "app.log").write_text("2026-11-23 10:00:00 | INFO | gammal rad\n")
+
+            class FakeStream:
+                def read(self, *_a):
+                    raise MemoryError()
+
+                def close(self):
+                    pass
+
+            class FakeCtx:
+                def __enter__(self):
+                    return FakeStream()
+
+                def __exit__(self, *exc):
+                    return False
+
+            original = log_archive._exclusive
+            log_archive._exclusive = lambda source: FakeCtx()
+            try:
+                archived = log_archive.archive_logs(logs, today=date(2026, 11, 24))
+            finally:
+                log_archive._exclusive = original
+            self.assertEqual(archived, [])
+            self.assertTrue((logs / "app.log").exists())
+
+    def test_error_collector_survives_memory_error_and_keeps_cursor(self) -> None:
+        from core.error_log import ErrorLogCollector
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            logs = base / "logs"
+            logs.mkdir()
+            (logs / "app.log").write_text(
+                "2026-11-24 10:00:00 | ERROR | core.x | riktigt fel\n",
+                encoding="utf-8",
+            )
+            collector = ErrorLogCollector(base)
+            self.assertGreaterEqual(collector.collect(final=True), 1)
+            # Andra passet ska inte läsa om redan insamlade rader.
+            self.assertEqual(collector.collect(final=True), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

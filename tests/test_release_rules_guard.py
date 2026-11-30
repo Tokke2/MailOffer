@@ -50,6 +50,8 @@ class ReleaseAndPersistentRulesTests(unittest.TestCase):
             "auto_midnight_update",
             "auto_restart_after_update",
             "MAX_ACTIVE_LOG_FILES = 3",
+            "download_update_zip_to_disk",
+            "MemoryError",
             "errors.log",
             "7 dagar",
         ):

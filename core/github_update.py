@@ -406,6 +406,11 @@ class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _read_bounded_response(response: Any, max_bytes: int) -> bytes:
+    """Läs ett begränsat svar till minnet (endast små JSON-svar).
+
+    Stora nedladdningar (release-zip) får ALDRIG gå via den här vägen –
+    använd ``_stream_response_to_file`` som skriver direkt till disk.
+    """
     headers = getattr(response, "headers", None)
     content_length = headers.get("Content-Length") if headers is not None else None
     if content_length:
@@ -425,6 +430,72 @@ def _read_bounded_response(response: Any, max_bytes: int) -> bytes:
             raise RuntimeError("Nedladdningen är oväntat stor – avbryter.")
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+def _stream_response_to_file(
+    response: Any,
+    sink: Any,
+    max_bytes: int,
+    *,
+    digest: Any = None,
+    on_chunk: Optional[Callable[[int], None]] = None,
+) -> int:
+    """Strömma ett HTTP-svar direkt till *sink* utan att buffra i minnet.
+
+    Returnerar antalet skrivna byte. ``digest`` (valfritt ``hashlib``-
+    objekt) uppdateras löpande så att SHA-256 kan verifieras utan att
+    hela filen ligger i RAM. Detta är avgörande på maskiner med litet
+    ledigt minne, där ``b"".join(chunks)`` tidigare gav ``MemoryError``.
+    """
+    headers = getattr(response, "headers", None)
+    content_length = headers.get("Content-Length") if headers is not None else None
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                raise RuntimeError("Nedladdningen är oväntat stor – avbryter.")
+        except ValueError:
+            pass
+    total = 0
+    while True:
+        chunk = response.read(_STREAM_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise RuntimeError("Nedladdningen är oväntat stor – avbryter.")
+        sink.write(chunk)
+        if digest is not None:
+            digest.update(chunk)
+        if on_chunk is not None:
+            try:
+                on_chunk(total)
+            except Exception:
+                pass
+    return total
+
+
+def _open_https_stream(
+    url: str,
+    timeout: float,
+    *,
+    max_bytes: int,
+) -> Any:
+    """Öppna en HTTPS-GET och returnera (response, opener) för strömning.
+
+    Används av ``download_update_zip``. Anroparen ansvarar för att stänga
+    svaret (``with``) och för att validera den slutliga URL:en.
+    """
+    cleaned = validate_update_url(url)
+    opener = urllib.request.build_opener(_SafeHttpsRedirectHandler())
+    request = urllib.request.Request(
+        cleaned,
+        headers={
+            "Accept": "application/octet-stream,*/*",
+            "User-Agent": f"E-postofferten/{CURRENT_VERSION} (+https://github.com/{GITHUB_REPO})",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    return opener.open(request, timeout=timeout)
 
 
 def _default_fetcher(url: str, timeout: float) -> Tuple[int, bytes]:
@@ -637,6 +708,23 @@ def _load_verified_zip_from_cache(
     return None
 
 
+def _progress_reporter(
+    on_progress: Optional[Callable[[str], None]],
+) -> Optional[Callable[[int], None]]:
+    """Bygg en throttlad byte->text-rapportör för nedladdningsförloppet."""
+    if on_progress is None:
+        return None
+    state = {"next": 0}
+
+    def report(total: int) -> None:
+        if total < state["next"]:
+            return
+        state["next"] = total + (1024 * 1024)  # rapportera högst per MB
+        on_progress(f"Laddar ner release-paket… {total / (1024 * 1024):.1f} MB")
+
+    return report
+
+
 def check_for_update(
     current_version: str = CURRENT_VERSION,
     repo: str = GITHUB_REPO,
@@ -757,13 +845,24 @@ def check_for_update(
                 root = Path(temp)
                 if on_progress:
                     on_progress("Hämtar och verifierar release-paket (SHA-256)…")
-                archive = download_update_zip(
-                    info.download_url,
-                    root,
-                    timeout=timeout,
-                    fetcher=fetch,
-                    expected_sha256=info.expected_asset_sha256,
-                )
+                if fetcher is None:
+                    # Strömmande nedladdning: konstant minnesbruk (ingen
+                    # MemoryError på maskiner med litet ledigt RAM).
+                    archive = download_update_zip_to_disk(
+                        info.download_url,
+                        root,
+                        timeout=timeout,
+                        expected_sha256=info.expected_asset_sha256,
+                        on_progress=_progress_reporter(on_progress),
+                    )
+                else:
+                    archive = download_update_zip(
+                        info.download_url,
+                        root,
+                        timeout=timeout,
+                        fetcher=fetch,
+                        expected_sha256=info.expected_asset_sha256,
+                    )
                 info.archive_sha256 = _file_sha256(archive)
                 content = extract_update_zip(archive, root / "extracted")
                 if on_progress:
@@ -784,9 +883,19 @@ def check_for_update(
                     )
         except Exception as exc:
             # Never claim "up to date" or install unverified/ambiguous contents.
-            info.error = f"Kunde inte verifiera releasens commit/filer: {exc}"
+            # MemoryError och andra undantag utan text får aldrig ge ett tomt
+            # felmeddelande i UI/logg – visa alltid undantagstypen.
+            detail = str(exc).strip() or type(exc).__name__
+            if isinstance(exc, MemoryError):
+                detail = (
+                    "minnet räckte inte vid nedladdningen (strömning används, "
+                    "stäng andra program och försök igen)"
+                )
+            info.error = f"Kunde inte verifiera releasens commit/filer: {detail}"
             info.available = False
-            log.warning("Verifiering av release misslyckades", exc_info=True)
+            log.warning(
+                "Verifiering av release misslyckades: %s", detail, exc_info=True
+            )
     log.info(
         "Uppdateringssökning: installerad=%s senaste=%s tillgänglig=%s "
         "bygg=%s uppdaterade_filer=%s commit=%s jämförda=%s avvikande=%s",
@@ -851,6 +960,74 @@ def download_update_zip(
         os.replace(tmp_path, zip_path)
     except Exception:
         tmp_path.unlink(missing_ok=True)
+        raise
+    return zip_path
+
+
+def download_update_zip_to_disk(
+    url: str,
+    dest_dir: Path,
+    timeout: float = 180.0,
+    *,
+    expected_sha256: str = "",
+    on_progress: Optional[Callable[[int], None]] = None,
+) -> Path:
+    """Ladda ner release-zipen **strömande direkt till disk**.
+
+    Till skillnad från ``download_update_zip`` (som håller hela filen i
+    minnet och därför kan ge ``MemoryError`` på maskiner med litet ledigt
+    RAM) skrivs svaret chunk för chunk till en temporär fil, och SHA-256
+    beräknas löpande. Minnesanvändningen är konstant (~64 kB) oavsett om
+    releasen är 2 MB eller 200 MB.
+    """
+    if not str(url or "").strip():
+        raise ValueError("Ingen nedladdningslänk (download_url är tom).")
+    cleaned_url = validate_update_url(url)
+    dest = Path(dest_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    zip_path = dest / "update.zip"
+    fd, tmp_name = tempfile.mkstemp(dir=str(dest), prefix=".dl-update-", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    digest = hashlib.sha256()
+    try:
+        with _open_https_stream(cleaned_url, float(timeout), max_bytes=MAX_ZIP_BYTES) as response:
+            final_url = getattr(response, "geturl", lambda: cleaned_url)() or cleaned_url
+            validate_update_url(final_url)
+            status = int(getattr(response, "status", 200) or 200)
+            if status != 200:
+                raise RuntimeError(f"Nedladdningen misslyckades (HTTP {status}).")
+            with os.fdopen(fd, "wb") as sink:
+                fd = -1  # fdopen äger nu deskriptorn
+                written = _stream_response_to_file(
+                    response,
+                    sink,
+                    MAX_ZIP_BYTES,
+                    digest=digest,
+                    on_chunk=on_progress,
+                )
+                sink.flush()
+                try:
+                    os.fsync(sink.fileno())
+                except OSError:
+                    pass
+        if written == 0:
+            raise RuntimeError("Nedladdningen gav en tom fil.")
+        if expected_sha256:
+            actual_sha = digest.hexdigest()
+            if actual_sha.lower() != str(expected_sha256).strip().lower():
+                raise ValueError(
+                    "Release-paketets SHA-256 matchar inte GitHubs officiella kontrollsumma."
+                )
+        if not zipfile.is_zipfile(tmp_path):
+            raise ValueError("Nedladdad fil är inte en giltig .zip-fil.")
+        os.replace(tmp_path, zip_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         raise
     return zip_path
 
@@ -986,13 +1163,23 @@ def apply_github_update(
         else:
             if on_progress:
                 on_progress("Laddar ner och verifierar release-paket (HTTPS + SHA-256)…")
-            zip_path = download_update_zip(
-                info.download_url,
-                tmp_root,
-                timeout=timeout,
-                fetcher=fetcher,
-                expected_sha256=expected_asset_sha,
-            )
+            if fetcher is None:
+                # Strömmande nedladdning till disk (konstant minne).
+                zip_path = download_update_zip_to_disk(
+                    info.download_url,
+                    tmp_root,
+                    timeout=timeout,
+                    expected_sha256=expected_asset_sha,
+                    on_progress=_progress_reporter(on_progress),
+                )
+            else:
+                zip_path = download_update_zip(
+                    info.download_url,
+                    tmp_root,
+                    timeout=timeout,
+                    fetcher=fetcher,
+                    expected_sha256=expected_asset_sha,
+                )
 
         actual_sha = _file_sha256(zip_path)
         if expected_asset_sha and actual_sha.lower() != expected_asset_sha.lower():
@@ -1070,6 +1257,7 @@ __all__ = [
     "compare_release_files",
     "resolve_release_commit",
     "download_update_zip",
+    "download_update_zip_to_disk",
     "extract_latest_release_notes",
     "extract_update_zip",
     "find_app_root",

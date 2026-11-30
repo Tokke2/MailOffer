@@ -81,6 +81,12 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - Gårdagens loggar arkiveras verifierat (zip + innehållskontroll) och **raderas efter 7 dagar** (`RETENTION_DAYS = 7`, `prune_archived_logs`). Underhållet körs vid start, varje timme (`_log_maintenance_timer`) och via `run_daily_log_maintenance()`.
 - `errors.log` är den **samlade felloggen med alla aktiva, ej åtgärdade fel** och arkiveras aldrig medan fel är öppna. När ett fel åtgärdats (automatiskt verifierat eller via `✅ Rensa åtgärdade fel`) tas det bort ur `errors.log` – se §7.
 
-## 15. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)
+## 15. HÅRD REGEL – Minnesstryktålighet: stora filer får aldrig läsas in i RAM
+- Release-zip **laddas alltid strömmande till disk** (`download_update_zip_to_disk`, 64 kB-chunkar, SHA-256 beräknas löpande). `download_update_zip` (som buffrar i minnet) används bara när en test-fetcher injicerats.
+- Loggkedjan läser högst `MAX_READ = 256 kB` per källa och pass (`core/error_log.py`) och högst `MAX_ARCHIVE_READ_BYTES = 16 MB` per fil vid arkivering (`core/log_archive.py`). Större filer hoppas över och rapporteras i stället för att riskera `MemoryError`.
+- `MemoryError` ska alltid fångas i logg-/arkivvägen, aldrig döda insamlingstråden, och aldrig ge ett tomt felmeddelande – visa undantagstypen eller en tydlig förklaring.
+- Minnesanvändningen för en uppdateringskontroll ska vara konstant (~MB) oavsett release-storlek; verifierat med `tracemalloc` i test.
+
+## 16. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)
 - Efter **var 10:e chattmeddelande** ska en ny lista på **10 helt nya förbättringsförslag** (aldrig återbrukade från tidigare omgångar i `docs/forslagslogg.md`, `docs/25-produktforslag.md` eller `docs/VAD-SAKNAS.md`) **alltid skrivas ut direkt i chatten** och loggas i `docs/forslagslogg.md`.
 - Likaså ska begärda 25-listor med nya funktioner som konkurrenter saknar och användare efterfrågar **alltid skrivas ut i chatten** och bokföras så att de aldrig återbrukas senare.

@@ -14,7 +14,10 @@ import threading
 
 NAME = 'errors.log'
 MAX_SIZE = 5 * 1024 * 1024
-MAX_READ = 1024 * 1024
+# Läses högst per källa och pass. Sänkt från 1 MB: på maskiner med litet
+# ledigt RAM kan en enda stor läsning ge MemoryError som dödar hela
+# insamlingen. 256 kB räcker gott för tusentals loggrader per pass.
+MAX_READ = 256 * 1024
 _HEADER = re.compile(r'^(?:\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d|[^|\n]{8,40}\s\|)')
 _RAW_HEADER = re.compile(r'^\[?(?:ERROR|CRITICAL|FATAL|WARNING|INFO|DEBUG|TRACE)\b', re.I)
 _LEVEL = re.compile(r'\|\s*(ERROR|CRITICAL|FATAL|WARNING)\s*\|', re.I)
@@ -260,7 +263,9 @@ class ErrorLogCollector:
                             count += 1
                         continuation = error
                     active[key] = dict(offset=offset + consumed, prefix=prefix, prefix_length=prefix_length, continuation=continuation)
-                except (OSError, ValueError):
+                except (OSError, ValueError, MemoryError):
+                    # Minnepress ska aldrig stoppa insamlingen: behåll
+                    # föregående markör och försök igen nästa pass.
                     if key in state:
                         active[key] = state[key]
             # Retain cursor identities across renames/rotation; no message text is stored.
@@ -335,8 +340,15 @@ class ErrorLogCollector:
                     with _exclusive(source) as stream:
                         if stream is None:
                             continue
-                        raw = stream.read(50 * 1024 * 1024 + 1)
-                        if len(raw) > 50 * 1024 * 1024 or not eligible(source, raw):
+                        # Läs aldrig mer än 16 MB i taget till minnet; större
+                        # filer lämnas orörda och arkiveras vid ett senare
+                        # tillfälle i stället för att riskera MemoryError.
+                        _MAX_LEGACY_READ = 16 * 1024 * 1024
+                        try:
+                            raw = stream.read(_MAX_LEGACY_READ + 1)
+                        except MemoryError:
+                            continue
+                        if len(raw) > _MAX_LEGACY_READ or not eligible(source, raw):
                             continue
                         day = datetime.fromtimestamp(source.stat().st_mtime).date()
                         path = snapshot(self.directory, source.name, day, raw)
