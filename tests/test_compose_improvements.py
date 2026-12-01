@@ -104,7 +104,7 @@ class ComposeImprovementTests(unittest.TestCase):
         tree = ast.parse(source)
         main = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'MainWindow')
         methods = {n.name: ast.get_source_segment(source, n) for n in main.body if isinstance(n, ast.FunctionDef)}
-        self.assertIn('start(2000)', methods['_setup_draft_autosave'])
+        self.assertIn('start(10_000)', methods['_setup_draft_autosave'])
         self.assertIn('not self.isVisible()', methods['_autosave_draft'])
         self.assertIn('self.isMinimized()', methods['_autosave_draft'])
         self.assertIn('_send_busy', methods['_autosave_draft'])

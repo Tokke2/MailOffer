@@ -52,6 +52,8 @@ class ReleaseAndPersistentRulesTests(unittest.TestCase):
             "MAX_ACTIVE_LOG_FILES = 3",
             "download_update_zip_to_disk",
             "MemoryError",
+            "_draft_prompt_shown",
+            "_has_compose_content",
             "errors.log",
             "7 dagar",
         ):

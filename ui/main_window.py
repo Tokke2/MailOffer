@@ -2516,29 +2516,112 @@ class MainWindow(QMainWindow):
                 "attachment_paths": list(self._attachments),
                 "profile_id": self._send_profile_combo.currentData() or ""}
 
+    #: Frågan om återställt utkast visas EN gång per appkörning.
+    _draft_prompt_shown = False
+
+    @staticmethod
+    def _has_compose_content(state) -> bool:
+        """True bara om utkastet innehåller något användaren faktiskt skrivit.
+
+        Tomma fält (mallval, tomma listor, förinställda dropdowns) räknas
+        inte – annars sparar appen ett "utkast" direkt vid start och
+        frågar om det varje gång.
+        """
+        if not isinstance(state, dict):
+            return False
+        for key in ("subject", "body", "free_text"):
+            if str(state.get(key) or "").strip():
+                return True
+        for key in ("to", "bcc", "attachment_paths"):
+            if list(state.get(key) or []):
+                return True
+        return False
+
+    def showEvent(self, event):  # noqa: N802 - Qt-namn
+        """Visa frågan om sparat utkast direkt när fönstret blir synligt.
+
+        Frågan ställs då en enda gång (via ``_autosave_draft``) i stället
+        för att vänta på autosparningstimern – och aldrig igen under
+        samma appkörning.
+        """
+        super().showEvent(event)
+        if getattr(self, "_draft_pending", False) and not getattr(
+            self, "_draft_prompt_shown", False
+        ):
+            QTimer.singleShot(300, self._autosave_draft)
+
     def _setup_draft_autosave(self):
-        self._draft_pending = self._draft_path().exists() and not getattr(self, "_restored_update_session", False)
-        self._draft_last = None if getattr(self, "_restored_update_session", False) else self._draft_snapshot()
+        self._draft_pending = False
+        self._draft_last = None
+        self._draft_prompt_shown = False
+        if not getattr(self, "_restored_update_session", False):
+            existing = self._draft_path()
+            if existing.exists():
+                from core.compose_draft import read_draft
+
+                try:
+                    saved = read_draft(existing)
+                except Exception:
+                    saved = None
+                if saved is not None and self._has_compose_content(saved):
+                    self._draft_pending = True
+                else:
+                    # Tomt/trasigt utkast: släng det tyst i stället för att
+                    # fråga användaren om något som inte innehåller något.
+                    existing.unlink(missing_ok=True)
+                    log.info("Tomt eller oläsbart utkast rensades vid start")
+            self._draft_last = self._draft_snapshot()
         self._draft_timer = QTimer(self)
         self._draft_timer.setTimerType(Qt.TimerType.CoarseTimer)
         self._draft_timer.timeout.connect(self._autosave_draft)
-        self._draft_timer.start(2000)
+        # Autosparning är billig och tyst: 10 s räcker och ger färre
+        # timer-väckningar (energisnålare) än var 2:a sekund.
+        self._draft_timer.start(10_000)
         QApplication.instance().aboutToQuit.connect(self._save_draft_at_exit)
 
     def _save_draft_at_exit(self):
-        if not getattr(self, "_draft_pending", True):
-            self._autosave_draft()
-
-    def _autosave_draft(self):
-        from core.compose_draft import read_draft, save_draft
+        # Spara bara det användaren faktiskt skrivit, och aldrig medan en
+        # sändning pågår (då ägs innehållet av sändningen).
         if getattr(self, "_send_busy", False):
             return
         try:
-            if self._draft_pending:
-                if getattr(self, "_draft_failed", False):
-                    return
-                if not self.isVisible() or self.isMinimized() or QApplication.activeModalWidget() is not None:
-                    return
+            state = self._draft_snapshot()
+        except Exception:
+            return
+        if self._has_compose_content(state):
+            try:
+                from core.compose_draft import save_draft
+
+                save_draft(self._draft_path(), state)
+            except Exception:
+                log.debug("Kunde inte spara utkast vid avslut", exc_info=True)
+        else:
+            try:
+                self._draft_path().unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _autosave_draft(self):
+        """Tyst autosparning – och EN fråga om ett sparat utkast finns.
+
+        Tjatfix: frågan ställs bara en gång per appkörning, endast när
+        fönstret syns och är aktivt, aldrig medan en sändning pågår, och
+        flaggan nollställs alltid (även vid fel) så att frågan inte kan
+        komma tillbaka varannan sekund.
+        """
+        from core.compose_draft import read_draft, save_draft
+
+        if getattr(self, "_send_busy", False):
+            return
+        if self._draft_pending:
+            if getattr(self, "_draft_failed", False) or self._draft_prompt_shown:
+                return
+            if not self.isVisible() or self.isMinimized() or not self.isActiveWindow():
+                return
+            if QApplication.activeModalWidget() is not None:
+                return
+            self._draft_prompt_shown = True
+            try:
                 answer = QMessageBox.question(self, "Sparat utkast",
                     "Ett autosparat utkast finns. Återställa det?\n"
                     "Ja återställer. Nej kastar det sparade utkastet. Inget skickas automatiskt.",
@@ -2546,22 +2629,37 @@ class MainWindow(QMainWindow):
                     QMessageBox.StandardButton.Yes)
                 if answer == QMessageBox.StandardButton.Yes:
                     state = read_draft(self._draft_path())
-                    if state is None:
-                        return
-                    self._restore_compose_draft(state)
+                    if state is not None:
+                        self._restore_compose_draft(state)
                 else:
                     self._draft_path().unlink(missing_ok=True)
+                    self._status("Sparat utkast kastades.", "info")
+            except Exception:
+                log.exception("Kunde inte återställa utkast")
+            finally:
+                # Frågan ställs aldrig igen under samma appkörning.
                 self._draft_pending = False
-                self._draft_last = self._draft_snapshot()
-                return
+                # Markören sätts efter återställningen så att det just
+                # återställda innehållet inte sparas om direkt igen.
+                try:
+                    self._draft_last = self._draft_snapshot()
+                except Exception:
+                    self._draft_last = None
+            return
+        try:
             state = self._draft_snapshot()
-            if state != self._draft_last:
-                save_draft(self._draft_path(), state)
-                self._draft_last = state
+            if state == self._draft_last:
+                return
+            self._draft_last = state
+            if not self._has_compose_content(state):
+                # Inget att spara – ta bort ett gammalt utkast i stället.
+                self._draft_path().unlink(missing_ok=True)
+                return
+            save_draft(self._draft_path(), state)
         except Exception:
             if not getattr(self, "_draft_failed", False):
-                log.exception("Kunde inte spara/återställa utkast")
-                self._status("Utkast kunde inte sparas/återställas. Tidigare fil behålls.", "error")
+                log.exception("Kunde inte spara utkast")
+                self._status("Utkast kunde inte sparas. Tidigare fil behålls.", "error")
             self._draft_failed = True
 
     def _restore_compose_draft(self, state):
@@ -8211,8 +8309,9 @@ class MainWindow(QMainWindow):
 
     def _begin_send(self, test_recipient: Optional[str] = None) -> bool:
         if getattr(self, "_draft_pending", False):
-            self._status("Återställ eller kasta det sparade utkastet innan du skickar.", "warning")
-            return False
+            # Ett osparat/oprövat utkast får inte blockera sändningen: frågan
+            # har redan ställts (eller ställs vid nästa synliga tillfälle).
+            self._draft_pending = False
         if getattr(self, "_update_install_active", False):
             self._status(tr("update.checking"), "warning")
             return False

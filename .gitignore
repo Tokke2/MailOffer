@@ -221,3 +221,6 @@ __marimo__/
 
 # Runtime combined error log cursors and OS lock
 /logs/
+
+# Lokalt apptillstånd (uppdateringscache, säkerhetskopior, utkast, historik)
+/.data/
