@@ -54,6 +54,7 @@ class ReleaseAndPersistentRulesTests(unittest.TestCase):
             "MemoryError",
             "_draft_prompt_shown",
             "_has_compose_content",
+            "_sb_draft",
             "errors.log",
             "7 dagar",
         ):

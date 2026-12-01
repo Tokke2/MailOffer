@@ -91,6 +91,7 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - Frågan "Ett autosparat utkast finns. Återställa det?" ställs **högst en gång per appkörning** (`_draft_prompt_shown`), bara när fönstret är synligt **och** aktivt, och aldrig medan `_send_busy` pågår. Flaggan `_draft_pending` nollställs alltid i `finally` – även vid fel.
 - Ett utkast **sparas bara om det finns verkligt innehåll** (`_has_compose_content`: ämne, brödtext, fritext, mottagare eller bilagor). Tomt formulär skapar inget utkast och ett gammalt tomt/oläsbart utkast tas bort tyst vid start.
 - Autosparning är tyst: inga dialoger, ingen statusrad när inget ändrats, och timern går var 10:e sekund i stället för var 2:a (energisnålare).
+- **Tyst sparindikator (#F15)**: när ett utkast faktiskt sparats visas `💾 Utkast sparat HH:MM` i en **egen** statuswidget (`_sb_draft`) som släcks av sig själv efter 6 s. Den får aldrig skriva över huvudstatusen (`_sb_label`, t.ex. "Skickar…") och aldrig visas som dialog.
 - Ett väntande utkast får **aldrig blockera sändning** – `_begin_send` nollställer flaggan i stället för att avbryta med "Återställ eller kasta…".
 
 ## 17. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)

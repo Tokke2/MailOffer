@@ -1450,6 +1450,17 @@ class MainWindow(QMainWindow):
         )
         self._sb.addWidget(self._sb_label, stretch=1)
 
+        # Tyst autospar-indikator (#F15): egen widget så att huvudstatusen
+        # (t.ex. "Skickar…") aldrig skrivs över av en utkastnotis.
+        self._sb_draft = QLabel("")
+        self._sb_draft.setObjectName("statusDraftSaved")
+        self._sb_draft.setStyleSheet("color: #FFFFFF; font-size: 9pt;")
+        self._sb_draft.setToolTip("Autosparat utkast sparas lokalt i .data/compose-draft.json")
+        self._sb.addPermanentWidget(self._sb_draft)
+        self._draft_saved_timer = QTimer(self)
+        self._draft_saved_timer.setSingleShot(True)
+        self._draft_saved_timer.timeout.connect(self._clear_draft_saved_indicator)
+
         self._sb_time = QLabel("")
         self._sb_time.setStyleSheet("color: #FFFFFF; font-size: 9pt;")
         self._sb.addPermanentWidget(self._sb_time)
@@ -2503,6 +2514,34 @@ class MainWindow(QMainWindow):
         except Exception:
             log.exception("Kunde inte återställa arbetsläge; sessionsfilen behålls")
 
+    def _show_draft_saved_indicator(self, when: Optional[str] = None) -> None:
+        """Visa en tyst "Utkast sparat HH:MM"-notis som försvinner själv.
+
+        Notisen ligger i en egen statuswidget, så den skriver aldrig över
+        huvudstatusen (t.ex. "Skickar…") och kräver ingen dialog.
+        """
+        label = getattr(self, "_sb_draft", None)
+        if label is None:
+            return
+        stamp = when or datetime.datetime.now().strftime("%H:%M")
+        try:
+            label.setText(f"💾 Utkast sparat {stamp}")
+        except RuntimeError:
+            self._sb_draft = None
+            return
+        timer = getattr(self, "_draft_saved_timer", None)
+        if timer is not None:
+            timer.start(6000)
+
+    def _clear_draft_saved_indicator(self) -> None:
+        label = getattr(self, "_sb_draft", None)
+        if label is None:
+            return
+        try:
+            label.setText("")
+        except RuntimeError:
+            self._sb_draft = None
+
     def _draft_path(self):
         return self._base_dir() / ".data" / "compose-draft.json"
 
@@ -2656,6 +2695,7 @@ class MainWindow(QMainWindow):
                 self._draft_path().unlink(missing_ok=True)
                 return
             save_draft(self._draft_path(), state)
+            self._show_draft_saved_indicator()
         except Exception:
             if not getattr(self, "_draft_failed", False):
                 log.exception("Kunde inte spara utkast")
@@ -2694,6 +2734,7 @@ class MainWindow(QMainWindow):
         self._draft_path().unlink(missing_ok=True)
         self._draft_pending = False
         self._draft_last = self._draft_snapshot()
+        self._clear_draft_saved_indicator()
 
     def _on_update_failed(self, message: str) -> None:
         self._update_install_active = False

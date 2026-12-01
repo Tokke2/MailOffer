@@ -111,6 +111,42 @@ class DraftPromptTjatTests(unittest.TestCase):
             save.assert_not_called()
         self.assertFalse(win._draft_path().exists())
 
+    def test_draft_saved_indicator_is_quiet_and_self_clearing(self) -> None:
+        """#F15: tyst "Utkast sparat"-notis i egen statuswidget."""
+        from unittest import mock
+
+        win = self._window()
+        self.assertTrue(hasattr(win, "_sb_draft"))
+        self.assertEqual(win._sb_draft.text(), "")
+        with mock.patch("core.compose_draft.save_draft"):
+            win._draft_last = None
+            win._subject.setText("Offertförfrågan XC60")
+            win._autosave_draft()
+        self.assertTrue(win._sb_draft.text().startswith("💾 Utkast sparat"))
+        self.assertTrue(win._draft_saved_timer.isActive())
+        self.assertLessEqual(win._draft_saved_timer.interval(), 6000)
+        # Huvudstatusen får aldrig röras av notisen (notisen har egen widget).
+        self.assertNotIn("Utkast sparat", win._sb_label.text())
+        win._clear_draft_saved_indicator()
+        self.assertEqual(win._sb_draft.text(), "")
+
+    def test_draft_indicator_disappears_after_send(self) -> None:
+        from unittest import mock
+
+        win = self._window()
+        win._show_draft_saved_indicator("10:27")
+        self.assertIn("10:27", win._sb_draft.text())
+        with mock.patch.object(win, "_draft_snapshot", return_value={}):
+            win._discard_sent_draft()
+        self.assertEqual(win._sb_draft.text(), "")
+
+    def test_draft_indicator_survives_missing_widget(self) -> None:
+        """Notisen får aldrig krascha om statusraden redan rivits."""
+        win = self._window()
+        win._sb_draft = None
+        win._show_draft_saved_indicator()
+        win._clear_draft_saved_indicator()
+
     def test_pending_draft_never_blocks_sending(self) -> None:
         from unittest import mock
 

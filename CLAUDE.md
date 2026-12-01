@@ -18,5 +18,5 @@ Sammanfattning av stående hårda regler för **E-postofferten (`MailOffer`)**:
 12. **Automatisk omstart efter ALLA uppdateringar** (`auto_restart_after_update`, standard på) – omstart får aldrig stoppas av "stäng till brickan".
 13. **Avancerat dagligt loggsystem**: max **3 aktiva loggfiler per dag** (`app.log`, `startup.log`, `errors.log`), rotation till `logs/archive/YYYY-MM-DD/` (aldrig `.log.1`), arkiv raderas efter 7 dagar och `errors.log` håller alla aktiva fel.
 14. **Minnesstryktålighet**: release-zip strömmas till disk (aldrig hela filen i RAM), loggläsning är storleksbegränsad och `MemoryError` får aldrig döda insamlingen eller ge tomma felmeddelanden.
-15. **Autosparat utkast får aldrig tjata**: frågan ställs högst en gång per appkörning, tomt formulär sparar inget utkast och ett väntande utkast blockerar aldrig sändning.
+15. **Autosparat utkast får aldrig tjata** (och när det sparas visas en tyst `💾 Utkast sparat HH:MM` i egen statuswidget som släcks själv, #F15): frågan ställs högst en gång per appkörning, tomt formulär sparar inget utkast och ett väntande utkast blockerar aldrig sändning.
 16. **10-meddelanderegeln**: skriv alltid ut 10 helt nya, ej återbrukade förslag direkt i chatten var 10:e chattmeddelande och spara i `docs/forslagslogg.md`.

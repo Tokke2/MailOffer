@@ -11,5 +11,6 @@ Läs och följ alla permanenta hårda regler i `AGENTS.md` och `docs/forslagslog
 - Automatisk omstart efter alla uppdateringar (`auto_restart_after_update`, standard på) – `closeEvent` får aldrig stoppa en beställd omstart.
 - Avancerat dagligt loggsystem: max 3 aktiva loggfiler per dag (app.log, startup.log, errors.log), rotation till `logs/archive/YYYY-MM-DD/` (aldrig `.log.1`), arkiv raderas efter 7 dagar, `errors.log` håller alla aktiva fel.
 - Minnesstryktålighet: release-zip laddas strömmande till disk (aldrig hela filen i RAM), loggläsning är storleksbegränsad (256 kB/pass, 16 MB/fil) och `MemoryError` får aldrig döda logg-insamlingen eller ge tomma felmeddelanden.
+- Tyst sparindikator (#F15): `💾 Utkast sparat HH:MM` i egen statuswidget som släcks efter 6 s och aldrig rör huvudstatusen.
 - Autosparat utkast får aldrig tjata: frågan ställs högst en gång per appkörning, tomt formulär sparar inget utkast och ett väntande utkast blockerar aldrig sändning.
 - Var 10:e chattmeddelande: skriv alltid ut 10 helt nya, ej återbrukade förslag direkt i chatten och logga dem i `docs/forslagslogg.md`. 25-listor med nya konkurrentförslag skrivs alltid direkt i chatten och sparas i `docs/25-produktforslag.md`.
