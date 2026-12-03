@@ -1067,11 +1067,9 @@ class AddressBookDialog(QDialog):
         # kräva scrollande på små/HiDPI-skärmar.
         self.setMinimumSize(520, 400)
         self.resize(900, 640)
-        try:
-            from ui.screen_fit import fit_dialog_to_screen
-            fit_dialog_to_screen(self, fraction=0.94, min_width=760, min_height=520)
-        except Exception:
-            pass
+        # (v5.6) Skärmanpassning sker först när dialogen visas (showEvent), så
+        # att den aldrig töjs ut på en skärm som inte är användarens.
+        self._screen_fitted = False
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -1085,6 +1083,18 @@ class AddressBookDialog(QDialog):
         self._populate_categories()
         self._populate_contacts()
         self._update_group_actions()
+
+    def showEvent(self, event: Any) -> None:  # noqa: N802 (Qt-namn)
+        """Skärmanpassa vid visning: fyll skärmen i stället för att scrolla."""
+        super().showEvent(event)
+        if getattr(self, "_screen_fitted", False):
+            return
+        self._screen_fitted = True
+        try:
+            from ui.screen_fit import fit_dialog_to_screen
+            fit_dialog_to_screen(self, fraction=0.94, min_width=760, min_height=520)
+        except Exception:
+            pass
 
     def _c(self) -> Dict[str, str]:
         if self._style:

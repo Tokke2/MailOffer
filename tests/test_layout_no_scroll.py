@@ -85,9 +85,12 @@ class LayoutCompressionTests(unittest.TestCase):
     def test_address_book_fits_screen_instead_of_fixed_size(self) -> None:
         self.assertIn("def fit_dialog_to_screen(", self.screen_fit_src)
         start = self.recipients_src.index("class AddressBookDialog")
-        block = self.recipients_src[start:start + 4000]
+        block = self.recipients_src[start:start + 6000]
+        # Anpassningen sker i showEvent (inte i __init__) så att dialogen
+        # aldrig töjs ut på fel skärm innan den syns.
+        self.assertIn("def showEvent(", block)
         self.assertIn("fit_dialog_to_screen(", block)
-        # Får inte längre tvinga 640 px höjd som minimum på små skärmar.
+        # Får inte längre tvinga 440 px höjd som minimum på små skärmar.
         self.assertNotIn("self.setMinimumSize(520, 440)", block)
         self.assertIn("self.setMinimumSize(520, 400)", block)
 
