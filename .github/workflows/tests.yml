@@ -28,7 +28,7 @@ jobs:
       - name: Kompilera alla Python-filer
         run: python -m compileall -q main.pyw core ui script tests
       - name: Kör enhetstester
-        run: python -m unittest discover -s tests -v
+        run: python tools/run_tests_annotated.py
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
