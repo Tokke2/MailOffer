@@ -388,7 +388,10 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.assertGreater(vbar.maximum(), 200)
             self.assertEqual(vbar.value(), 0)
 
-            # 1. Omarkerad QComboBox → ändrar ej val, skrollar sidan
+            # 1. Omarkerad QComboBox → ändrar ej val, skrollar sidan.
+            #    (v3.0) Även med fokus: bara ett klick får styra värdet.
+            combo.setFocus()
+            self.app.processEvents()
             self._send_wheel(combo, -120)
             self.assertEqual(combo.currentIndex(), 0)
             self.assertFalse(combo.hasFocus())
@@ -442,7 +445,8 @@ class WheelGuardQtUiTests(unittest.TestCase):
             vbar = scroll.verticalScrollBar()
             vbar.setValue(0)
 
-            # Markera QTextEdit explicit → nu skrollar textfältet sitt eget innehåll
+            # Klicka i QTextEdit → nu skrollar textfältet sitt eget innehåll
+            self._send_left_click(text_edit.viewport())
             text_edit.setFocus()
             self.app.processEvents()
             self.assertTrue(text_edit.hasFocus())
@@ -457,11 +461,13 @@ class WheelGuardQtUiTests(unittest.TestCase):
 
             # Nästa skroll över QTextEdit ignorerar textfältet och skrollar sidan
             saved_tf_pos = text_edit.verticalScrollBar().value()
+            before_page = vbar.value()
             self._send_wheel(text_edit.viewport(), -120)
             self.assertEqual(text_edit.verticalScrollBar().value(), saved_tf_pos)
-            self.assertEqual(vbar.value(), _WHEEL_STEP_PX)
+            self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
 
-            # Markera QPlainTextEdit → skrollar sitt eget innehåll
+            # Klicka i QPlainTextEdit → skrollar sitt eget innehåll
+            self._send_left_click(plain_edit.viewport())
             plain_edit.setFocus()
             self.app.processEvents()
             self.assertTrue(plain_edit.hasFocus())
@@ -473,7 +479,8 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(plain_edit.hasFocus())
 
-            # Markera QComboBox explicit → mushjulet får nu ändra val i rullmenyn
+            # Klicka på QComboBox → mushjulet får nu ändra val i rullmenyn
+            self._send_left_click(combo)
             combo.setFocus()
             self.app.processEvents()
             self.assertTrue(combo.hasFocus())
@@ -490,10 +497,19 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.assertEqual(combo.currentIndex(), chosen_idx)
             self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
 
-            # Markera ClickableComboBox via inre lineEdit → räknas som markerad
+            # Fokus i inre lineEdit räcker INTE (v3.0) – bara klick gör fältet
+            # till användarens val.
             clickable.lineEdit().setFocus()
             self.app.processEvents()
             self.assertTrue(clickable.lineEdit().hasFocus())
+            before_page = vbar.value()
+            self._send_wheel(clickable, -120)
+            self.assertEqual(clickable.currentIndex(), 0)
+            self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
+
+            # Ett klick på fältet gör att hjulet får ändra valet
+            self._send_left_click(clickable.lineEdit())
+            self.app.processEvents()
             self._send_wheel(clickable, -120)
             self.assertNotEqual(clickable.currentIndex(), 0)
         finally:
@@ -516,6 +532,7 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self._send_wheel(editor.viewport(), -120)
             self.assertEqual(editor.verticalScrollBar().value(), 0)
 
+            self._send_left_click(editor.viewport())
             editor.setFocus()
             self.app.processEvents()
             self.assertTrue(editor.hasFocus())
