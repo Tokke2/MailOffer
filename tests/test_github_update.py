@@ -682,11 +682,13 @@ class TestHardenedUpdateSafetyAndUX(unittest.TestCase):
             real_replace = _os.replace
 
             def fail_on_z(src_p, dst_p):
+                # Fäll bara installeringen (inte rollbacken, som använder
+                # .mailoffer-rb-* eller en direkt innehållskopiering).
                 if Path(dst_p).name == 'z.py' and '.mailoffer-rb-' not in Path(src_p).name:
                     raise PermissionError('filen är låst')
                 return real_replace(src_p, dst_p)
 
-            with mock.patch('core.app_update.os.replace', side_effect=fail_on_z):
+            with mock.patch('core.app_update._os_replace', side_effect=fail_on_z):
                 result = apply_update_from_dir(src, dest, require_app_root=True)
 
             self.assertTrue(result['errors'])

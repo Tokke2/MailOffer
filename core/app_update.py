@@ -267,6 +267,11 @@ def _validate_paths_relationship(src: Path, dest: Path) -> Optional[str]:
     return None
 
 
+# Indirektion: testerna simulerar en låst fil utan att patcha ``os`` globalt
+# (vilket annars slår mot hela testsviten, t.ex. loggrotation).
+_os_replace = os.replace
+
+
 def apply_update_from_dir(
     src: Path,
     dest: Path,
@@ -447,10 +452,10 @@ def apply_update_from_dir(
                     backup_copy = rollback_root / rel
                     backup_copy.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(target, backup_copy)
-                    os.replace(staged_tmp, target)
+                    _os_replace(staged_tmp, target)
                     overwritten.append((backup_copy, target))
                 else:
-                    os.replace(staged_tmp, target)
+                    _os_replace(staged_tmp, target)
                     created_files.append(target)
 
                 copied.append(str(rel))
@@ -471,7 +476,16 @@ def apply_update_from_dir(
                 try:
                     rollback_tmp = target.parent / f".mailoffer-rb-{pid}.tmp"
                     shutil.copy2(backup_copy, rollback_tmp)
-                    os.replace(rollback_tmp, target)
+                    # Rollback får aldrig blockeras av en låst originalfil:
+                    # skriv tillbaka innehållet direkt i stället för att byta
+                    # namn (Windows kan hålla filen öppen).
+                    try:
+                        _os_replace(rollback_tmp, target)
+                    except OSError:
+                        with rollback_tmp.open("rb") as source_fh:
+                            with target.open("wb") as target_fh:
+                                shutil.copyfileobj(source_fh, target_fh, 64 * 1024)
+                        rollback_tmp.unlink(missing_ok=True)
                 except Exception:
                     log.error("Kunde inte återställa %s vid rollback", target, exc_info=True)
             for dpath in reversed(created_dirs):
