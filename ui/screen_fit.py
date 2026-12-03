@@ -42,6 +42,50 @@ def _scroll_layout(widget):
     widget._screen_scroll = scroll
 
 
+def fit_dialog_to_screen(window, fraction=0.94, min_width=760, min_height=520):
+    """Verktyg: låt en dialog fylla skärmen i stället för att kräva scrollande.
+
+    Används av dialoger som annars öppnas i en fast storlek (t.ex. adressboken)
+    och därmed hamnar utanför skärmen på små/HiDPI-skärmar. Sätter en minsta
+    storlek som ryms, maximerar höjden och centrerar på den skärm muspekaren
+    står på.
+    """
+    if window is None:
+        return None
+    try:
+        screen = (
+            QGuiApplication.screenAt(QCursor.pos())
+            or window.screen()
+            or QGuiApplication.primaryScreen()
+        )
+    except RuntimeError:
+        return None
+    if screen is None:
+        return None
+    area = screen.availableGeometry()
+    bounds = area.adjusted(12, 12, -12, -12)
+    frame = window.frameGeometry()
+    frame_w = max(0, frame.width() - window.width())
+    frame_h = max(0, frame.height() - window.height())
+    width = min(max(min_width, int(area.width() * fraction)), max(1, bounds.width() - frame_w))
+    height = min(max(min_height, int(area.height() * fraction)), max(1, bounds.height() - frame_h))
+    width = max(1, width)
+    height = max(1, height)
+    window.setMinimumSize(min(min_width, width), min(min_height, height))
+    window.resize(width, height)
+    target = bounded_geometry(
+        QRect(
+            area.x() + max(0, (area.width() - (width + frame_w)) // 2),
+            area.y() + max(0, (area.height() - (height + frame_h)) // 2),
+            width,
+            height,
+        ),
+        area,
+    )
+    window.move(target.topLeft())
+    return width, height
+
+
 def adapt_form_rows(window):
     """Labels go above fields when necessary instead of forcing window width."""
     for form in window.findChildren(QFormLayout):

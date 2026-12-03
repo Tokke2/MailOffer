@@ -1063,8 +1063,15 @@ class AddressBookDialog(QDialog):
 
         self.setWindowTitle("📒 Adressbok")
         self.setModal(True)
-        self.setMinimumSize(520, 440)
+        # (v5.6) Skärmanpassad storlek: fyller skärmen i stället för att
+        # kräva scrollande på små/HiDPI-skärmar.
+        self.setMinimumSize(520, 400)
         self.resize(900, 640)
+        try:
+            from ui.screen_fit import fit_dialog_to_screen
+            fit_dialog_to_screen(self, fraction=0.94, min_width=760, min_height=520)
+        except Exception:
+            pass
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -1087,8 +1094,8 @@ class AddressBookDialog(QDialog):
     def _build_ui(self) -> None:
         from ui.responsive import WrapLayout
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
-        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(6)
+        layout.setContentsMargins(10, 8, 10, 8)
 
         top = WrapLayout()
         search_label = QLabel("🔍")
@@ -1099,7 +1106,7 @@ class AddressBookDialog(QDialog):
         self._search.setPlaceholderText(
             "Sök namn, e-post, företag eller kategori…"
         )
-        self._search.setMinimumHeight(34)
+        self._search.setMinimumHeight(30)
         self._search.textChanged.connect(lambda *_: self._search_timer.start())
         top.addWidget(self._search)
 
@@ -1115,7 +1122,7 @@ class AddressBookDialog(QDialog):
             "Kategori (A-Ö)",
             "Kategori (Ö-A)",
         ])
-        self._sort_cb.setMinimumHeight(34)
+        self._sort_cb.setMinimumHeight(30)
         self._sort_cb.currentIndexChanged.connect(
             lambda *_: self._populate_contacts()
         )
@@ -1123,7 +1130,7 @@ class AddressBookDialog(QDialog):
 
         btn_new = QPushButton("➕ Ny kontakt")
         btn_new.setProperty("cssClass", "success")
-        btn_new.setMinimumHeight(34)
+        btn_new.setMinimumHeight(30)
         btn_new.clicked.connect(self._add_new)
         top.addWidget(btn_new)
 
@@ -1225,10 +1232,10 @@ class AddressBookDialog(QDialog):
         layout.addLayout(group_row)
 
         self._feedback_lbl = QLabel(
-            "Välj kontakter och klicka på Lägg till markerade. Varje mottagare får ett eget mejl. Ingen ser de andra mottagarna. "
-            "Dialogen stannar öppen."
+            "Välj kontakter och klicka Lägg till markerade. Eget mejl per "
+            "mottagare – ingen ser de andra. Dialogen stannar öppen."
         )
-        self._feedback_lbl.setWordWrap(True)
+        self._feedback_lbl.setWordWrap(False)
         self._feedback_lbl.setProperty("cssClass", "subtext")
         layout.addWidget(self._feedback_lbl)
 
@@ -1239,12 +1246,12 @@ class AddressBookDialog(QDialog):
         button_bar = WrapLayout()
         btn_cancel = QPushButton("❌ Avbryt")
         btn_cancel.setProperty("cssClass", "danger")
-        btn_cancel.setMinimumHeight(38)
+        btn_cancel.setMinimumHeight(32)
         btn_cancel.clicked.connect(self._on_cancel)
         button_bar.addWidget(btn_cancel)
 
         btn_done = QPushButton("✅ Klar")
-        btn_done.setMinimumHeight(38)
+        btn_done.setMinimumHeight(32)
         btn_done.clicked.connect(self._on_done)
         button_bar.addWidget(btn_done)
 
@@ -1252,7 +1259,7 @@ class AddressBookDialog(QDialog):
 
         btn_to = QPushButton("➕ Lägg till markerade")
         btn_to.setProperty("cssClass", "accent")
-        btn_to.setMinimumHeight(38)
+        btn_to.setMinimumHeight(32)
         btn_to.setDefault(True)
         btn_to.clicked.connect(self._on_add_to)
         button_bar.addWidget(btn_to)

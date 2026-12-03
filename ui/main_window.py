@@ -298,6 +298,7 @@ from PyQt6.QtWidgets import (
     QProgressDialog,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStatusBar,
     QTableWidget,
     QTableWidgetItem,
@@ -2944,8 +2945,9 @@ class MainWindow(QMainWindow):
 
         inner = QWidget()
         layout = QVBoxLayout(inner)
-        layout.setContentsMargins(8, 8, 8, 16)
-        layout.setSpacing(12)
+        # Minimalt scrollande: tighta marginaler och litet mellanrum.
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(8)
 
         self._wizard_scroll = scroll
         self._wizard_steps: List[QWidget] = []
@@ -3010,27 +3012,32 @@ class MainWindow(QMainWindow):
         hint: str,
         css_class: str,
     ) -> None:
+        # Kompakt stegrad (minimalt scrollande): en rad, liten höjd.
         frame = QFrame()
         frame.setProperty("cssClass", css_class)
+        frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         step_layout = QHBoxLayout(frame)
-        step_layout.setContentsMargins(18, 12, 18, 12)
-        step_layout.setSpacing(12)
+        step_layout.setContentsMargins(14, 5, 14, 5)
+        step_layout.setSpacing(10)
 
         label = QLabel(f"{number}  {emoji}  {title}")
         label.setStyleSheet(
-            "color: #FFFFFF; font-size: 14pt; font-weight: bold; "
+            "color: #FFFFFF; font-size: 12pt; font-weight: bold; "
             "background: transparent;"
         )
         step_layout.addWidget(label)
 
         hint_label = QLabel(hint)
         hint_label.setStyleSheet(
-            "color: #FFFFFF; font-weight: bold; background: transparent;"
+            "color: #FFFFFF; background: transparent; font-size: 9pt;"
         )
         hint_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        hint_label.setWordWrap(True)
+        # Ingen radbrytning: långa hintar får ellipsis i stället för extra höjd.
+        hint_label.setWordWrap(False)
+        hint_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        hint_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         step_layout.addWidget(hint_label, stretch=1)
 
         layout.addWidget(frame)
@@ -3040,8 +3047,8 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setProperty("cssClass", "card")
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(16, 14, 16, 14)
-        outer.setSpacing(10)
+        outer.setContentsMargins(12, 8, 12, 8)
+        outer.setSpacing(7)
 
         from ui.responsive import WrapLayout
         top = WrapLayout()
@@ -3090,7 +3097,12 @@ class MainWindow(QMainWindow):
         outer.addLayout(subject_row)
 
         self._editor = QTextEdit()
-        self._editor.setMinimumHeight(170)
+        # Lågt minimum + stretch: ytan följer fönstrets höjd i stället för att
+        # tvinga fram en massa scrollande i wizard-ytan.
+        self._editor.setMinimumHeight(96)
+        self._editor.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self._editor.setPlaceholderText(
             "Mallinnehåll visas här efter att du valt en mall…"
         )
@@ -3232,8 +3244,8 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setProperty("cssClass", "card")
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(16, 14, 16, 14)
-        outer.setSpacing(12)
+        outer.setContentsMargins(12, 8, 12, 8)
+        outer.setSpacing(7)
 
         top = WrapLayout()
         title = QLabel("📒 Välj mottagare")
@@ -3254,16 +3266,15 @@ class MainWindow(QMainWindow):
         self._new_lang_combo.addItem("🇬🇧 Engelska (EN)", "en")
         lang_row.addWidget(self._new_lang_combo)
         lang_hint = QLabel(
-            "Högerklick på en mottagare → byt språk · Dubbelklick växlar. "
-            "SV får endast svensk version, EN endast engelsk."
+            "Högerklick → byt språk · dubbelklick växlar · SV/EN skickas automatiskt"
         )
         lang_hint.setProperty("cssClass", "subtext")
-        lang_hint.setWordWrap(True)
+        lang_hint.setWordWrap(False)
         lang_row.addWidget(lang_hint)
         outer.addLayout(lang_row)
 
         grid = QGridLayout()
-        grid.setSpacing(12)
+        grid.setSpacing(8)
         grid.addWidget(self._build_recipient_box("📨 Mottagare – individuella mejl", "to"), 0, 0)
         # Retained only to read older drafts/settings without losing addresses.
         legacy_box = self._build_recipient_box("Äldre mottagare", "bcc")
@@ -3274,17 +3285,18 @@ class MainWindow(QMainWindow):
         outer.addLayout(grid)
 
         info = QLabel(
-            "Varje mottagare får ett eget mejl med endast sin egen adress i Till. "
-            "Ingen ser de andra mottagarna. Inga Cc- eller Bcc-fält används."
+            "Eget mejl per mottagare – ingen ser de andra. Inga Cc/Bcc används."
         )
         info.setProperty("cssClass", "subtext")
-        info.setWordWrap(True)
+        info.setWordWrap(False)
         outer.addWidget(info)
         return card
 
     def _build_recipient_box(self, title: str, target: str) -> QGroupBox:
         group = QGroupBox(title)
         layout = QVBoxLayout(group)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(5)
 
         input_row = QHBoxLayout()
         line = QLineEdit()
@@ -3299,7 +3311,11 @@ class MainWindow(QMainWindow):
         list_widget.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
-        list_widget.setMinimumHeight(130)
+        # Listan får växa med fönstret i stället för att tvinga scroll.
+        list_widget.setMinimumHeight(96)
+        list_widget.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         # (v5.2) Språk: högerklick → välj språk, dubbelklick → växla
         list_widget.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
@@ -3362,14 +3378,14 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setProperty("cssClass", "card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(6)
 
         self._send_summary = QLabel(
             "Kontrollera uppgifterna och klicka Skicka mail."
         )
         self._send_summary.setProperty("cssClass", "subtext")
-        self._send_summary.setWordWrap(True)
+        self._send_summary.setWordWrap(False)
         layout.addWidget(self._send_summary)
 
         profile_row = QHBoxLayout()
@@ -4237,6 +4253,11 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle("📒 Adressbok – välj mottagare")
         dialog.setModal(True)
         dialog.resize(760, 520)
+        try:
+            from ui.screen_fit import fit_dialog_to_screen
+            fit_dialog_to_screen(dialog, fraction=0.94, min_width=720, min_height=480)
+        except Exception:
+            pass
 
         layout = QVBoxLayout(dialog)
         info = QLabel(

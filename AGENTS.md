@@ -81,6 +81,14 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - Gårdagens loggar arkiveras verifierat (zip + innehållskontroll) och **raderas efter 7 dagar** (`RETENTION_DAYS = 7`, `prune_archived_logs`). Underhållet körs vid start, varje timme (`_log_maintenance_timer`) och via `run_daily_log_maintenance()`.
 - `errors.log` är den **samlade felloggen med alla aktiva, ej åtgärdade fel** och arkiveras aldrig medan fel är öppna. När ett fel åtgärdats (automatiskt verifierat eller via `✅ Rensa åtgärdade fel`) tas det bort ur `errors.log` – se §7.
 
+## 15. HÅRD REGEL – Mushjulet får ALDRIG ändra Glastyp (eller andra värdefält) & layouten ska kräva minimalt scrollande
+- **Mushjul över formuläret får aldrig ändra värdet i `Glastyp`/`::ruta::`, någon annan rullmeny, `QSpinBox`/`QDoubleSpinBox`, slider eller dial.** Ett värdefält får bara byta värde via **klick** (inom 1,2 s – `_INPUT_GRACE_S`) eller när dess **popup-lista är öppen**; annars äter `ui/wheel_guard.py` hjulets händelse och skickar den vidare till närmaste scrollbara yta (`_handle_wheel`, v3.0).
+- **Fokus ger aldrig mushjulet rätt att ändra ett värdefält** (`_ensure_no_wheel_focus`): hjulet får aldrig flytta fokus, och fokus i ett värdefält är aldrig ett godkännande.
+- **Item-vyer (`QListWidget`/`QTreeWidget`/`QTableWidget`/`QColumnView`) får inte sluka sidans scroll** – de skickar hjulet vidare när de inte själva kan scrolla (`_can_scroll_self`).
+- **Minimalt scrollande i sändflödet**: stegraderna ①–④ är **en rad** med `setWordWrap(False)` + `Fixed` höjd, wizard-ytan har tighta marginaler (≤ 6 px uppe, ≤ 8 px spacing), och `_editor` samt mottagarlistan har **låg minimumhöjd + `QSizePolicy.Expanding`** så de växer med fönstret i stället för att tvinga fram scroll.
+- **Dialoger ska alltid rymmas på skärmen** (`ui/screen_fit.py: fit_dialog_to_screen`): adressboken och andra fasta dialoger maximeras i höjd och anpassas i bredd till skärmen i stället för att öppnas utanför den.
+- Reglerna verifieras av `tests/test_wheel_guard_ui.py` och `tests/test_layout_no_scroll.py`.
+
 ## 15. HÅRD REGEL – Minnesstryktålighet: stora filer får aldrig läsas in i RAM
 - Release-zip **laddas alltid strömmande till disk** (`download_update_zip_to_disk`, 64 kB-chunkar, SHA-256 beräknas löpande). `download_update_zip` (som buffrar i minnet) används bara när en test-fetcher injicerats.
 - Loggkedjan läser högst `MAX_READ = 256 kB` per källa och pass (`core/error_log.py`) och högst `MAX_ARCHIVE_READ_BYTES = 16 MB` per fil vid arkivering (`core/log_archive.py`). Större filer hoppas över och rapporteras i stället för att riskera `MemoryError`.

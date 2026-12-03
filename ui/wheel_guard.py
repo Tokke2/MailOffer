@@ -81,10 +81,26 @@ _WHEEL_STEP_PX = 40
 # ett fokuserat fält inte kapas om fältet glider in under muspekaren.
 _PAGE_SCROLL_GRACE_S = 0.35
 
+# Ett VÄRDEfält (rullmeny, spinnruta, reglage) får bara ändra sitt värde med
+# mushjulet om användaren nyss klickat på det (eller har listan öppen).
+# Detta stoppar klassikern "glastypen snurrar när man scrollar sidan".
+_INPUT_GRACE_S = 1.2
+
+# Klasser vars mushjul ALDRIG får ändra ett värde utan att användaren först
+# klickat på dem. QAbstractItemView (listor/träd) ingår sedan v3.0 – annars
+# kunde en lista under muspekaren "äta" skrollningen så att sidan stod still.
 _GUARDED_CLASS_NAMES = frozenset(
     {
         "QComboBox",
         "ClickableComboBox",
+        "QAbstractItemView",
+        "QListWidget",
+        "QTreeWidget",
+        "QTableWidget",
+        "QListView",
+        "QTreeView",
+        "QTableView",
+        "QColumnView",
         "QLineEdit",
         "QTextEdit",
         "QPlainTextEdit",
@@ -118,6 +134,8 @@ class _WheelGuard(QObject):  # type: ignore[misc]
         if HAS_QT:
             super().__init__(parent)  # type: ignore[arg-type]
         self._page_scroll_until: float = 0.0
+        # id(kontroll) -> monotonic-tid för senaste klick (styr värdefält).
+        self._recent_inputs: dict = {}
 
     def eventFilter(self, obj: object, event: object) -> bool:  # noqa: N802 - Qt API
         if event is None:
@@ -151,7 +169,18 @@ class _WheelGuard(QObject):  # type: ignore[misc]
         return False
 
     def _handle_wheel(self, obj: object, event: object) -> bool:
-        """Hantera mushjulshändelse. True = konsumera (fältet ignoreras)."""
+        """Hantera mushjulshändelse. True = konsumera (fältet ignoreras).
+
+        Regler (v3.0):
+        * Värdefält (glastyp-rullmeny, spinnrutor, reglage) ändrar ALDRIG
+          värde av mushjulet – bara av ett nyss gjort klick eller en öppen
+          lista. Skrollen går då vidare till sidan.
+        * Textfält som användaren själv klickat i får skrolla sitt eget
+          innehåll; är innehållet redan i toppen/botten går skrollen vidare
+          till sidan (ingen "död" skroll).
+        * Allt annat (tomma ytor, etiketter, listor) skickar skrollen till
+          närmaste skrollbara behållare.
+        """
         # Hoppa över QWindow-nivån så att QWidgetWindow levererar till rätt QWidget.
         if HAS_QT and isinstance(obj, QWindow):
             return False
@@ -162,12 +191,12 @@ class _WheelGuard(QObject):  # type: ignore[misc]
 
         control = self._resolve_guarded_widget(target)
         now = time.monotonic()
+        delta_y, delta_x = self._extract_deltas(event)
 
         if control is None:
             # Användaren skrollar direkt på sidan/listan utanför textfält/rullmeny.
-            # Om ett skyddat fält råkar ha fokus i bakgrunden och pekaren är utanför
-            # det fältet, markera att en sidskroll pågår så att fältet inte kapar
-            # skrollningen när det rullar in under muspekaren.
+            # Markera att en sidskroll pågår så att ett fält som glider in under
+            # muspekaren inte kapar skrollningen.
             focused = self._focused_guarded_widget()
             if focused is not None and not self._cursor_inside_widget(focused, event):
                 self._page_scroll_until = now + _PAGE_SCROLL_GRACE_S
@@ -175,19 +204,55 @@ class _WheelGuard(QObject):  # type: ignore[misc]
 
         self._ensure_no_wheel_focus(control)
 
-        # Är fältet/rullmenyn specifikt markerad (och inte överkörd av pågående sidskroll)?
-        if self._is_specifically_selected(control, now=now):
+        # 1) Öppen rullmenylista: användaren scrollar i listan med flit.
+        if self._is_combo_popup_open(control) or self._in_popup(control):
             return False
 
-        # Omarkerat textfält / omarkerad rullmeny (eller pågående sidskroll):
-        # ignorera fältet och skrolla omgivande QScrollArea i stället.
+        # 2) Värdefält: bara ett nyss gjort klick får styra värdet.
+        if self._is_value_control(control):
+            if self._recent_input(control, now):
+                return False
+            self._forward_wheel(control, event, delta_y, delta_x, now)
+            return True
+
+        # 3) Textfält som användaren själv klickat i (eller fokuserat via Tab)
+        #    får skrolla sitt eget innehåll – men bara om det finns mer att
+        #    skrolla; annars går skrollen vidare till sidan.
+        if self._is_specifically_selected(control, now=now):
+            can_scroll = self._can_scroll_self(control, delta_y, delta_x)
+            if can_scroll is not False:
+                # Fältet äger sin egen skroll (eller så kan det inte avgöras).
+                return False
+            # Fältet står redan i toppen/botten – låt sidan ta över.
+            self._forward_wheel(control, event, delta_y, delta_x, now)
+            return True
+
+        # 4) Omarkerat textfält: ignorera fältet, skrolla sidan.
         if now < self._page_scroll_until:
             self._page_scroll_until = now + _PAGE_SCROLL_GRACE_S
-
-        scroll_area = self._find_scroll_area(control, event)
-        if scroll_area is not None:
-            self._scroll_area(scroll_area, event)
+        self._forward_wheel(control, event, delta_y, delta_x, now)
         return True
+
+    def _forward_wheel(
+        self,
+        control: object,
+        event: object,
+        delta_y: int,
+        delta_x: int,
+        now: float,
+    ) -> None:
+        """Skicka skrollen vidare till närmaste skrollbara behållare."""
+        scroll_area = self._find_scroll_area(control, event)
+        if scroll_area is None:
+            return
+        # Om behållaren redan står i toppen/botten går skrollen vidare uppåt
+        # i hierarkin i stället för att bli en "död" skroll.
+        if not self._can_scroll_in_direction(scroll_area, delta_y, delta_x):
+            outer = self._find_scroll_area(scroll_area, event)
+            if outer is not None and outer is not scroll_area:
+                scroll_area = outer
+        self._scroll_area(scroll_area, event)
+        self._page_scroll_until = now + _PAGE_SCROLL_GRACE_S
 
     def _handle_mouse_press(self, obj: object, event: object) -> bool:
         """Avmarkera fokuserat textfält/rullmeny vid vänsterklick på passiv bakgrund."""
@@ -204,6 +269,22 @@ class _WheelGuard(QObject):  # type: ignore[misc]
         left_btn = Qt.MouseButton.LeftButton if HAS_QT else 1
         if button != left_btn:
             return False
+
+        # Ett klick på ett värdefält (t.ex. glastyp-rullmenyn) är användarens
+        # explicita val: först då får mushjulet ändra värdet – och bara en
+        # kort stund framåt (_INPUT_GRACE_S).
+        try:
+            control = self._resolve_guarded_widget(obj)
+        except Exception:
+            control = None
+        if control is not None and self._is_value_control(control):
+            now = time.monotonic()
+            self._recent_inputs[id(control)] = now
+            if len(self._recent_inputs) > 64:
+                stale = [key for key, stamp in self._recent_inputs.items()
+                         if now - stamp > _INPUT_GRACE_S]
+                for key in stale:
+                    self._recent_inputs.pop(key, None)
 
         if not self._is_passive_background(obj):
             return False
@@ -273,6 +354,9 @@ class _WheelGuard(QObject):  # type: ignore[misc]
                 widget, QScrollBar
             ):
                 return True
+            # Listor/träd/tabeller: mushjulet får inte byta radval i förbigående.
+            if isinstance(widget, QAbstractItemView):
+                return True
         except Exception:
             pass
         return False
@@ -332,6 +416,104 @@ class _WheelGuard(QObject):  # type: ignore[misc]
                 break
             current = parent
         return found
+
+    @classmethod
+    def _is_value_control(cls, widget: object) -> bool:
+        """True för fält där mushjulet *ändrar ett värde* (combo/spin/slider/dial)."""
+        if widget is None:
+            return False
+        # Klassnamn fungerar även i miljöer utan Qt (tester/stubbar).
+        if type(widget).__name__ in (
+            "QComboBox",
+            "ClickableComboBox",
+            "QSpinBox",
+            "QDoubleSpinBox",
+            "QSlider",
+            "QDial",
+        ):
+            return True
+        if not HAS_QT:
+            return False
+        try:
+            if isinstance(widget, QComboBox):
+                return True
+            if isinstance(widget, (QAbstractSpinBox, QDial)):
+                return True
+            if isinstance(widget, QAbstractSlider) and not isinstance(
+                widget, QScrollBar
+            ):
+                return True
+        except Exception:
+            pass
+        return False
+
+    @classmethod
+    def _in_popup(cls, widget: object) -> bool:
+        """True om widgeten ligger i en popup (t.ex. en öppen rullmenylista)."""
+        if not HAS_QT:
+            return False
+        current = widget
+        for _ in range(12):
+            if current is None:
+                return False
+            try:
+                if isinstance(current, QWidget) and current.isWindow():
+                    flags = current.windowFlags()
+                    if flags & Qt.WindowType.Popup:
+                        return True
+                    return False
+            except Exception:
+                return False
+            try:
+                current = current.parentWidget()
+            except Exception:
+                return False
+        return False
+
+    def _recent_input(self, control: object, now: float) -> bool:
+        """True om användaren klickat på fältet inom ``_INPUT_GRACE_S``."""
+        stamp = self._recent_inputs.get(id(control))
+        if stamp is None:
+            return False
+        if now - stamp > _INPUT_GRACE_S:
+            self._recent_inputs.pop(id(control), None)
+            return False
+        return True
+
+    @staticmethod
+    def _can_scroll_self(
+        widget: object, delta_y: int, delta_x: int
+    ) -> Optional[bool]:
+        """True/False om *widgeten själv* kan skrolla i mushjulets riktning.
+
+        ``None`` betyder "kan inte avgöras" (t.ex. en teststubbe utan
+        skrollister) – då lämnas händelsen vidare orörd till Qt.
+        """
+        has_bar = False
+        try:
+            vbar = widget.verticalScrollBar()  # type: ignore[attr-defined]
+            has_bar = vbar is not None
+        except Exception:
+            vbar = None
+        try:
+            hbar = widget.horizontalScrollBar()  # type: ignore[attr-defined]
+            has_bar = has_bar or hbar is not None
+        except Exception:
+            hbar = None
+        if not has_bar:
+            return None
+        try:
+            if delta_y < 0 and vbar is not None and vbar.value() < vbar.maximum():
+                return True
+            if delta_y > 0 and vbar is not None and vbar.value() > vbar.minimum():
+                return True
+            if delta_x < 0 and hbar is not None and hbar.value() < hbar.maximum():
+                return True
+            if delta_x > 0 and hbar is not None and hbar.value() > hbar.minimum():
+                return True
+        except Exception:
+            return False
+        return False
 
     @staticmethod
     def _is_combo_popup_open(control: object) -> bool:

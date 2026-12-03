@@ -7,6 +7,7 @@ Alla textfält och rullmenyer ignoreras vid skrollning om de ej är specifikt ma
 from __future__ import annotations
 
 import os
+import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -154,23 +155,63 @@ class WheelGuardPureLogicTests(unittest.TestCase):
                 self.assertTrue(consumed_child)
                 self.assertEqual(scroll.verticalScrollBar().value(), 100 + 2 * _WHEEL_STEP_PX)
 
-    def test_specifically_marked_text_fields_and_dropdowns_allow_native_scroll(self) -> None:
+    def test_focused_value_controls_never_change_value_by_wheel(self) -> None:
+        """v3.0: glastyp/spinnruta med fokus får ALDRIG snurra av mushjulet.
+
+        Fokus räcker inte – bara ett nyss gjort klick (eller öppen lista)
+        får ändra värdet. Skrollen går i stället vidare till sidan.
+        """
         guard = _WheelGuard()
-        for cls_name in (
-            "QComboBox",
-            "ClickableComboBox",
-            "QLineEdit",
-            "QTextEdit",
-            "QPlainTextEdit",
-            "QTextBrowser",
-            "QSpinBox",
-        ):
+        for cls_name in ("QComboBox", "ClickableComboBox", "QSpinBox"):
             with self.subTest(widget=cls_name):
+                guard = _WheelGuard()
                 scroll = DummyScrollArea(value=100, maximum=600)
                 ctrl = _typed_stub(cls_name, parent=scroll, focused=True)
                 consumed = guard._handle_wheel(ctrl, _StubWheelEvent(dy=-120))
-                self.assertFalse(consumed, f"{cls_name} med fokus ska inte blockeras")
+                self.assertTrue(consumed, f"{cls_name} ska inte ta skrollen")
+                self.assertEqual(
+                    scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX
+                )
+
+    def test_recent_click_lets_value_control_change_value(self) -> None:
+        """Ett klick på glastypen är ett medvetet val – då får hjulet styra."""
+        guard = _WheelGuard()
+        scroll = DummyScrollArea(value=100, maximum=600)
+        combo = _typed_stub("ClickableComboBox", parent=scroll, focused=True)
+        guard._recent_inputs[id(combo)] = time.monotonic()
+        consumed = guard._handle_wheel(combo, _StubWheelEvent(dy=-120))
+        self.assertFalse(consumed, "nyss klickad rullmeny ska äga skrollen")
+        self.assertEqual(scroll.verticalScrollBar().value(), 100)
+
+    def test_stale_click_no_longer_owns_the_wheel(self) -> None:
+        guard = _WheelGuard()
+        scroll = DummyScrollArea(value=100, maximum=600)
+        combo = _typed_stub("QComboBox", parent=scroll, focused=True)
+        guard._recent_inputs[id(combo)] = time.monotonic() - 60
+        consumed = guard._handle_wheel(combo, _StubWheelEvent(dy=-120))
+        self.assertTrue(consumed)
+        self.assertEqual(scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX)
+
+    def test_focused_text_fields_keep_own_scroll_and_hand_off_at_edges(self) -> None:
+        """Textfält med fokus skrollar sig själva – men inte i ändläget."""
+        for cls_name in ("QTextEdit", "QPlainTextEdit", "QTextBrowser"):
+            with self.subTest(widget=cls_name):
+                # Egen guard per fält: spärrfönstret ska inte läcka mellan fallen.
+                guard = _WheelGuard()
+                scroll = DummyScrollArea(value=100, maximum=600)
+                ctrl = _typed_stub(cls_name, parent=scroll, focused=True)
+
+                # Kan fältet skrolla själv → Qt sköter det (inte konsumerat).
+                ctrl.verticalScrollBar = lambda: _StubBar(value=0, maximum=200)
+                self.assertFalse(guard._handle_wheel(ctrl, _StubWheelEvent(dy=-120)))
                 self.assertEqual(scroll.verticalScrollBar().value(), 100)
+
+                # Redan i botten och skrollar nedåt → sidan tar över.
+                ctrl.verticalScrollBar = lambda: _StubBar(value=200, maximum=200)
+                self.assertTrue(guard._handle_wheel(ctrl, _StubWheelEvent(dy=-120)))
+                self.assertEqual(
+                    scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX
+                )
 
     def test_clickable_combo_with_focused_inner_line_edit_or_open_popup_is_marked(self) -> None:
         guard = _WheelGuard()
@@ -180,9 +221,19 @@ class WheelGuardPureLogicTests(unittest.TestCase):
         combo.lineEdit = lambda: inner_le  # type: ignore[attr-defined]
         combo.view = lambda: None  # type: ignore[attr-defined]
 
-        # Inre lineEdit har fokus → rullmenyn räknas som specifikt markerad
+        # v3.0: bara ett klick gör rullmenyn till användarens val – fokus
+        # räcker inte längre, eftersom det var just det som gjorde att
+        # glastypen snurrade när man scrollade sidan.
+        self.assertTrue(guard._handle_wheel(inner_le, _StubWheelEvent(dy=-120)))
+        self.assertEqual(scroll.verticalScrollBar().value(), 50 + _WHEEL_STEP_PX)
+
+        # Efter ett klick på fältet äger det skrollen (inget värde ändras av
+        # bara hjulet, och sidan står still).
+        guard._recent_inputs[id(guard._resolve_guarded_widget(inner_le))] = time.monotonic()
+        before = scroll.verticalScrollBar().value()
         self.assertFalse(guard._handle_wheel(inner_le, _StubWheelEvent(dy=-120)))
-        self.assertEqual(scroll.verticalScrollBar().value(), 50)
+        self.assertEqual(scroll.verticalScrollBar().value(), before)
+        guard._recent_inputs.clear()
 
         # Utan fokus men med öppen popup-lista → specifikt markerad
         inner_le._focused = False
@@ -193,8 +244,9 @@ class WheelGuardPureLogicTests(unittest.TestCase):
         # Stängd popup och inget fokus → ignoreras, skrollar sidan
         popup_closed = type("Popup", (), {"isVisible": lambda self: False})()
         combo.view = lambda: popup_closed  # type: ignore[attr-defined]
+        before = scroll.verticalScrollBar().value()
         self.assertTrue(guard._handle_wheel(inner_le, _StubWheelEvent(dy=-120)))
-        self.assertEqual(scroll.verticalScrollBar().value(), 50 + _WHEEL_STEP_PX)
+        self.assertEqual(scroll.verticalScrollBar().value(), before + _WHEEL_STEP_PX)
 
     def test_nested_scroll_area_skips_non_scrollable_inner_container(self) -> None:
         guard = _WheelGuard()
