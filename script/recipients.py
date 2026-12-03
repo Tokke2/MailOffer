@@ -1242,8 +1242,8 @@ class AddressBookDialog(QDialog):
         layout.addLayout(group_row)
 
         self._feedback_lbl = QLabel(
-            "Välj kontakter och klicka Lägg till markerade. Eget mejl per "
-            "mottagare – ingen ser de andra. Dialogen stannar öppen."
+            "Välj kontakter och klicka Lägg till markerade – varje mottagare "
+            "får ett eget mejl. Dialogen stannar öppen."
         )
         self._feedback_lbl.setWordWrap(False)
         self._feedback_lbl.setProperty("cssClass", "subtext")
