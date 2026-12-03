@@ -279,12 +279,13 @@ class _WheelGuard(QObject):  # type: ignore[misc]
             control = None
         if control is not None and self._is_value_control(control):
             now = time.monotonic()
+            # Bara det senast klickade fältet får styras av hjulet.
+            self._recent_inputs.clear()
             self._recent_inputs[id(control)] = now
-            if len(self._recent_inputs) > 64:
-                stale = [key for key, stamp in self._recent_inputs.items()
-                         if now - stamp > _INPUT_GRACE_S]
-                for key in stale:
-                    self._recent_inputs.pop(key, None)
+        else:
+            # Ett klick utanför värdefältet avmarkerar dem direkt – annars
+            # skulle glastypen fortfarande kunna snurra strax efteråt.
+            self._recent_inputs.clear()
 
         if not self._is_passive_background(obj):
             return False
@@ -449,7 +450,12 @@ class _WheelGuard(QObject):  # type: ignore[misc]
 
     @classmethod
     def _in_popup(cls, widget: object) -> bool:
-        """True om widgeten ligger i en popup (t.ex. en öppen rullmenylista)."""
+        """True om widgeten *syns* i en popup (t.ex. en öppen rullmenylista).
+
+        En QComboBox bär alltid med sig en osynlig vy (combo.view()) som har
+        popup-flaggan – den får aldrig räknas som en öppen lista, för då
+        skulle hjul över glastyp-fältet gå rakt in i Qt och byta värde.
+        """
         if not HAS_QT:
             return False
         current = widget
@@ -458,10 +464,14 @@ class _WheelGuard(QObject):  # type: ignore[misc]
                 return False
             try:
                 if isinstance(current, QWidget) and current.isWindow():
-                    flags = current.windowFlags()
-                    if flags & Qt.WindowType.Popup:
-                        return True
-                    return False
+                    if not current.isVisible():
+                        return False
+                    # Fönstertypen ligger i de låga bitarna – en vanlig
+                    # QWidget-flagga (0x8) får inte tolkas som popup.
+                    kind = int(current.windowFlags()) & int(
+                        Qt.WindowType.WindowType_Mask
+                    )
+                    return kind == int(Qt.WindowType.Popup)
             except Exception:
                 return False
             try:

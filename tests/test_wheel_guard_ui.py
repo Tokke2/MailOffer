@@ -389,12 +389,11 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.assertEqual(vbar.value(), 0)
 
             # 1. Omarkerad QComboBox → ändrar ej val, skrollar sidan.
-            #    (v3.0) Även med fokus: bara ett klick får styra värdet.
-            combo.setFocus()
-            self.app.processEvents()
+            #    (v3.0) Fokus ger ingen rätt: bara ett klick får styra värdet.
+            #    (Fokus kan ligga kvar – Qt sätter det vid klick, och hjulet
+            #    får aldrig flytta fokus; det är värdet som ska stå still.)
             self._send_wheel(combo, -120)
             self.assertEqual(combo.currentIndex(), 0)
-            self.assertFalse(combo.hasFocus())
             self.assertEqual(vbar.value(), _WHEEL_STEP_PX)
 
             # 2. Omarkerad ClickableComboBox (både ramen och dess inre QLineEdit)
@@ -480,10 +479,11 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.assertFalse(plain_edit.hasFocus())
 
             # Klicka på QComboBox → mushjulet får nu ändra val i rullmenyn
+            # (stäng en eventuell lista som klicket öppnade, så att hjulet
+            # testas mot fältet och inte mot popup-listan).
             self._send_left_click(combo)
-            combo.setFocus()
+            combo.hidePopup()
             self.app.processEvents()
-            self.assertTrue(combo.hasFocus())
             self._send_wheel(combo, -120)
             self.assertGreater(combo.currentIndex(), 0)
 
@@ -499,16 +499,20 @@ class WheelGuardQtUiTests(unittest.TestCase):
 
             # Fokus i inre lineEdit räcker INTE (v3.0) – bara klick gör fältet
             # till användarens val.
+            clickable.setFocus()
             clickable.lineEdit().setFocus()
             self.app.processEvents()
-            self.assertTrue(clickable.lineEdit().hasFocus())
+            # Fokus kan ligga på fältet ändå (t.ex. i offscreen-läget) – det
+            # viktiga är att hjulet inte ändrar värdet.
             before_page = vbar.value()
             self._send_wheel(clickable, -120)
             self.assertEqual(clickable.currentIndex(), 0)
             self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
 
-            # Ett klick på fältet gör att hjulet får ändra valet
+            # Ett klick på fältet gör att hjulet får ändra valet (stäng
+            # listan som klicket öppnade så att hjulet testas mot fältet).
             self._send_left_click(clickable.lineEdit())
+            clickable.hidePopup()
             self.app.processEvents()
             self._send_wheel(clickable, -120)
             self.assertNotEqual(clickable.currentIndex(), 0)

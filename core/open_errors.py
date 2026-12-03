@@ -292,6 +292,34 @@ def import_history(directory):
         legacy.unlink()
 
 
+def purge_advisory_issues(directory, *, reason: str = 'advisory (SEND_CHECK), not a runtime error') -> List[str]:
+    """Arkivera och stäng rådgivande SEND_CHECK-poster.
+
+    Äldre versioner lade rådgivande sändningskontroller (t.ex.
+    ``signature_not_configured`` eller ofullständig DNS) i den aktiva
+    felloggen som om de vore driftfel. De ska bort automatiskt när appen
+    upptäcker dem – användaren ska aldrig behöva städa ``errors.log``.
+    """
+    from core.error_log import is_advisory
+
+    directory = Path(directory)
+    try:
+        import_history(directory)
+        db = _connect(directory)
+        try:
+            rows = db.execute(
+                'SELECT id, message FROM issues WHERE resolved=0'
+            ).fetchall()
+        finally:
+            db.close()
+        keys = [row[0] for row in rows if is_advisory(row[1])]
+        if not keys:
+            return []
+        return resolve_issues(directory, keys, reason=reason)
+    except Exception:
+        return []
+
+
 def open_issues(directory):
     import_history(directory)
     db = _connect(directory)

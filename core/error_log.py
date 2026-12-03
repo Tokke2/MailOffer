@@ -22,6 +22,16 @@ _HEADER = re.compile(r'^(?:\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d|[^|\n]{8,40}\s\|)')
 _RAW_HEADER = re.compile(r'^\[?(?:ERROR|CRITICAL|FATAL|WARNING|INFO|DEBUG|TRACE)\b', re.I)
 _LEVEL = re.compile(r'\|\s*(ERROR|CRITICAL|FATAL|WARNING)\s*\|', re.I)
 _TRACE = re.compile(r'Traceback \(most recent call last\)|Fatal Python error|\b\w*(?:Error|Exception):|Unhandled .*exception', re.I)
+# Rådgivande sändningskontroller (SEND_CHECK) är information om inställningar och
+# nät, inte driftfel. De ska aldrig fylla den aktiva felloggen – t.ex. avsaknad
+# av signatur eller ofullständig DNS är ett konfigurationsläge, inte en krasch.
+_ADVISORY = re.compile(
+    r'\|\s*WARNING\s*\|.*\bSEND_CHECK\b|\bSEND_CHECK\s+'
+    r'(?:signature_not_configured|DNS incomplete|DNS is record discovery only|'
+    r'SPF/DMARC receiver evaluation|remote_images|unresolved_placeholder|'
+    r'empty_subject|empty_plain_body|missing_[a-z_]+)\b',
+    re.I,
+)
 
 
 def redact(text):
@@ -30,9 +40,26 @@ def redact(text):
     return re.sub(r'(?i)(AUTH\s+(?:PLAIN|LOGIN)\s+)\S+', r'\1[REDACTED]', text)
 
 
+def is_advisory(text):
+    """True för rådgivande SEND_CHECK-rader som inte är driftfel.
+
+    De hör hemma i sändningsdiagnostiken och i ``app.log``, aldrig i den
+    aktiva felloggen ``errors.log`` (användaren rensar den inte manuellt).
+    """
+    if not text:
+        return False
+    flat = re.sub(r'\s+', ' ', str(text))
+    if not _ADVISORY.search(flat):
+        return False
+    # En riktig krasch i samma post väger alltid tyngre än rådgivningen.
+    return not _TRACE.search(flat)
+
+
 def is_error(text, source):
     if source.startswith(('native-crash-', 'startup_crash', 'low_level_crash')):
         return bool(text.strip())
+    if is_advisory(text):
+        return False
     nested_info = re.search(r'\bstderr:\s*\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[,.]\d+)?\s*\|\s*(?:INFO|DEBUG|TRACE)\s*\|', text)
     if nested_info and "diagnostics" in source.lower() and not _TRACE.search(text):
         return False  # old diagnostics versions mislabeled normal stderr logging
@@ -276,8 +303,14 @@ class ErrorLogCollector:
             if state != original_state or not self.state_path.exists():
                 self._save_index(state)
             if not self._build_cleanup_verified:
-                from core.open_errors import auto_cleanup_fixed_issues
+                from core.open_errors import (
+                    auto_cleanup_fixed_issues,
+                    purge_advisory_issues,
+                )
                 auto_cleanup_fixed_issues(self.directory)
+                # Rådgivande SEND_CHECK-rader (t.ex. avsaknad av signatur)
+                # städas bort direkt – de är konfiguration, inte fel.
+                purge_advisory_issues(self.directory)
                 self._build_cleanup_verified = True
             if not self.path.exists():
                 self.path.touch()

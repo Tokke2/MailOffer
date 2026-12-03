@@ -95,6 +95,11 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - `MemoryError` ska alltid fångas i logg-/arkivvägen, aldrig döda insamlingstråden, och aldrig ge ett tomt felmeddelande – visa undantagstypen eller en tydlig förklaring.
 - Minnesanvändningen för en uppdateringskontroll ska vara konstant (~MB) oavsett release-storlek; verifierat med `tracemalloc` i test.
 
+## 15b. HÅRD REGEL – Rådgivande SEND_CHECK-rader är ALDRIG fel i loggen
+- **Rådgivande sändningskontroller** (`SEND_CHECK signature_not_configured`, `SEND_CHECK DNS incomplete…`, `SPF/DMARC receiver evaluation…`, `remote_images`, `unresolved_placeholder`, `empty_subject`) är **konfigurationsinformation**, inte driftfel. De loggas i `app.log` men får **aldrig** hamna i den aktiva felloggen `logs/errors.log` (`core/error_log.py: is_advisory`).
+- Redan registrerade rådgivningsposter **arkiveras och tas bort automatiskt** av `purge_advisory_issues` (körs i samma pass som build-rensningen). Användaren ska aldrig behöva städa `errors.log` manuellt.
+- En post som innehåller både en rådgivning **och** en riktig krasch (`Traceback`/`Error:`) räknas alltid som fel – rådgivningen får aldrig dölja ett verkligt problem.
+
 ## 16. HÅRD REGEL – Autosparat utkast får ALDRIG tjata
 - Frågan "Ett autosparat utkast finns. Återställa det?" ställs **högst en gång per appkörning** (`_draft_prompt_shown`), bara när fönstret är synligt **och** aktivt, och aldrig medan `_send_busy` pågår. Flaggan `_draft_pending` nollställs alltid i `finally` – även vid fel.
 - Ett utkast **sparas bara om det finns verkligt innehåll** (`_has_compose_content`: ämne, brödtext, fritext, mottagare eller bilagor). Tomt formulär skapar inget utkast och ett gammalt tomt/oläsbart utkast tas bort tyst vid start.
