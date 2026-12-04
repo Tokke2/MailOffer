@@ -213,7 +213,11 @@ class TestUpdateDeferralUi(unittest.TestCase):
         win.show()
         QApplication.processEvents()
         win._maybe_prompt_pending_update()  # samma anrop som timern i show()
-        self.assertEqual(prompted, [])
+        # Frågan väntar till fönstret syns – men den kommer, annars kan
+        # uppdateringen ligga kvar oinstallerad för alltid.
+        self.assertEqual(prompted, [info])
+        win._maybe_prompt_pending_update()
+        self.assertEqual(prompted, [info], "frågan fick inte upprepas")
 
     def test_same_version_check_baselines_fingerprint(self) -> None:
         from core.github_update import UpdateInfo
@@ -430,16 +434,26 @@ class TestUpdateDeferralUi(unittest.TestCase):
             win._update_install_active = False
 
     def test_periodic_timer_and_quiet_visible_check(self):
+        """Tyst sökning visar ingen statusrad – men frågan ställs när fönstret syns.
+
+        Tidigare lämnades en tyst funnen uppdatering oinstallerad för alltid
+        (den frågades bara om sökningen var manuell). Nu får användaren en
+        fråga – en gång – i stället för en uppdatering som aldrig kommer.
+        """
         win = self._make_window()
         self.assertTrue(win._update_schedule.isActive())
         self.assertEqual(win._update_schedule.interval(), 60_000)
         win.show()
         with mock.patch.object(win, "_prompt_update_install") as prompt, mock.patch.object(win, "_notify_update_via_tray") as notify:
             win._update_check_manual = False
+            win._pending_update_prompted = False
             win._on_update_checked(self._info())
+            notify.assert_not_called()          # ingen tray-notis med synligt fönster
+            prompt.assert_not_called()          # ingen dialog direkt i sökningen
             win._maybe_prompt_pending_update()
-            prompt.assert_not_called()
-            notify.assert_not_called()
+            self.assertEqual(prompt.call_count, 1)
+            win._maybe_prompt_pending_update()
+            self.assertEqual(prompt.call_count, 1)  # aldrig i en loop
 
     def test_midnight_auto_update_installs_silently(self) -> None:
         """00:00-regeln: hittad uppdatering installeras tyst, utan dialog."""

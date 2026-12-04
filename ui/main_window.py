@@ -2333,7 +2333,9 @@ class MainWindow(QMainWindow):
         if getattr(self, "_update_check_auto_install", False):
             return
         self._pending_update_prompted = True
-        self._update_check_manual = True
+        # Frågan ställs när fönstret syns – oavsett om sökningen var manuell
+        # eller tyst. ``_update_check_manual`` styr bara om sökningen visade
+        # statusrad, inte om en funnen release får installeras.
         self._prompt_update_install(info)
 
     def _install_update(self, info: Any, silent: bool = False) -> None:
