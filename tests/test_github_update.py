@@ -1037,9 +1037,20 @@ class TestHardenedUpdateSafetyAndUX(unittest.TestCase):
             self.assertEqual((dest / 'main.pyw').read_text(encoding='utf-8'), "print('old')\n")
 
     def test_memory_error_during_verification_is_reported_with_text(self) -> None:
-        """MemoryError får aldrig ge ett tomt felmeddelande (logg/UI)."""
+        """MemoryError får aldrig ge ett tomt felmeddelande (logg/UI).
+
+        Testet matar in en egen release-payload i stället för att nå GitHub:
+        annars beror resultatet på nätverket (rate limit gav HTTP 403 i CI).
+        """
         def boom(*_a, **_k):
             raise MemoryError()
+
+        payload = json.dumps(_release_payload()).encode("utf-8")
+
+        def fetcher(url, timeout):  # noqa: ARG001
+            if url.endswith("/releases/latest"):
+                return 200, payload
+            return 200, b"x" * 64
 
         with tempfile.TemporaryDirectory() as td, mock.patch(
             "core.github_update.download_update_zip_to_disk", side_effect=boom
@@ -1048,6 +1059,7 @@ class TestHardenedUpdateSafetyAndUX(unittest.TestCase):
                 current_version="1.0.0",
                 current_build_id="2026102369",
                 base_dir=Path(td),
+                fetcher=fetcher,
             )
         self.assertFalse(info.available)
         self.assertIn("Kunde inte verifiera", info.error)
