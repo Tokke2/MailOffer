@@ -126,14 +126,41 @@ def install_qt():
 
 
 def collect_errors(base):
-    """Refresh the combined log & archive non-today logs on demand."""
+    """Refresh the combined log & archive non-today logs on demand.
+
+    Anropas från UI-tråden (t.ex. "Öppna samlad fellogg"). Bakgrunds-
+    insamlaren kan hålla låset precis då – tidigare gav det ett
+    ``BlockingIOError`` och appen svarade "Kunde inte öppna felloggen"
+    trots att det bara var appens egen bakgrundstråd som arbetade.
+    Nu räcker det att läsa den fellogg som redan finns – den uppdateras
+    ändå av bakgrundsinsamlaren var 5–15:e sekund. Knappen ska alltid
+    öppna något, aldrig svara "kunde inte öppna felloggen".
+    """
     from core.error_log import ErrorLogCollector
     from core.open_errors import auto_cleanup_fixed_issues
+
     collector = _error_collector
     if collector is None or Path(base).resolve() != collector.base.resolve():
-        collector = ErrorLogCollector(base, canonical_layout=True)
-    collector.archive_completed_logs()
-    auto_cleanup_fixed_issues(collector.directory)
+        try:
+            collector = ErrorLogCollector(base, canonical_layout=True)
+        except Exception:
+            # Skrivskyddad mapp: konstruktorn skapar app.log/startup.log.
+            # Felloggen ska ändå gå att öppna – rapportera aldrig fel för det.
+            if _logger is not None:
+                _logger.debug('Kunde inte skapa loggkatalog', exc_info=True)
+            return Path(base) / 'logs' / 'errors.log'
+    try:
+        collector.archive_completed_logs()
+        auto_cleanup_fixed_issues(collector.directory)
+    except Exception:
+        # Insamlingen är en bekvämlighet – felloggen ska gå att öppna ändå.
+        if _logger is not None:
+            _logger.debug('Kunde inte uppdatera samlad fellogg', exc_info=True)
+        try:
+            collector.path.parent.mkdir(parents=True, exist_ok=True)
+            collector.path.touch(exist_ok=True)
+        except OSError:
+            pass
     return collector.path
 
 

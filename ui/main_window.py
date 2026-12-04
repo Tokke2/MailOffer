@@ -1115,6 +1115,9 @@ class MainWindow(QMainWindow):
         # avbryta med "stäng till brickan".
         self._restarting_for_relaunch = False
         self._pending_update_info: Any = None
+        # Frågan om en funnen uppdatering ställs en gång per release, så att
+        # en tyst autosökning aldrig kan lämna uppdateringen oinstallerad.
+        self._pending_update_prompted = False
         self._update_progress: Optional[QProgressDialog] = None
 
         self._style = StyleEngine(settings, event_bus)
@@ -2158,6 +2161,8 @@ class MainWindow(QMainWindow):
         self._update_check_auto_install = False
         if getattr(info, "available", False):
             self._pending_update_info = info
+            # Ny release funnen = frågan får ställas en gång igen.
+            self._pending_update_prompted = False
             self._refresh_pending_update_banner()
             self._status(
                 tr(
@@ -2311,15 +2316,25 @@ class MainWindow(QMainWindow):
         )
 
     def _maybe_prompt_pending_update(self) -> None:
-        """Visa uppskjuten installationsfråga när fönstret blivit synligt."""
+        """Visa uppskjuten installationsfråga när fönstret blivit synligt.
+
+        Uppdateringen får inte fastna i tyst läge: när en release väl är
+        funnen ska den gå att installera med ett klick, även om sökningen
+        gjordes automatiskt. Frågan ställs en gång per funnen release –
+        aldrig i en loop, aldrig medan appen ligger i trayen.
+        """
         info = self._pending_update_info
-        if (
-            info is not None
-            and self.isVisible()
-            and self._update_check_manual
-            and not getattr(self, "_update_check_auto_install", False)
-        ):
-            self._prompt_update_install(info)
+        if info is None or not self.isVisible():
+            return
+        if getattr(self, "_pending_update_prompted", False):
+            return
+        if not getattr(info, "available", False):
+            return
+        if getattr(self, "_update_check_auto_install", False):
+            return
+        self._pending_update_prompted = True
+        self._update_check_manual = True
+        self._prompt_update_install(info)
 
     def _install_update(self, info: Any, silent: bool = False) -> None:
         """Ladda ner + installera vald release i bakgrunden.
@@ -5821,8 +5836,20 @@ class MainWindow(QMainWindow):
         self._refresh_log()
 
     def _ensure_logs_archived_and_cleaned(self) -> Path:
+        """Uppdatera den samlade felloggen – men krascha aldrig på det.
+
+        Bakgrundsinsamlaren kan hålla felloggens lås i samma sekund som
+        användaren klickar. Förr gav det ett undantag som slutade i
+        "Kunde inte öppna felloggen". Nu returneras alltid en sökväg;
+        uppdateringen är en bekvämlighet, inte ett krav.
+        """
         from core.diagnostics import collect_errors
-        return collect_errors(self._base_dir())
+
+        try:
+            return collect_errors(self._base_dir())
+        except Exception:
+            log.debug("Kunde inte uppdatera samlad fellogg", exc_info=True)
+            return self._base_dir() / "logs" / "errors.log"
 
     def _export_support_report(self):
         path, _ = QFileDialog.getSaveFileName(self, 'Exportera senaste felsökningsrapport',
@@ -5858,12 +5885,22 @@ class MainWindow(QMainWindow):
                 f"🛠 Samlad felsökningslogg – ej fixade fel ({open_count})"
             )
 
+        hint = ""
         if getattr(self, "_log_view_mode", "today") == "errors":
-            content = (
-                errors_path.read_text(encoding="utf-8", errors="replace").strip()
-                if errors_path.exists()
-                else ""
-            )
+            # Läsfel (låst fil, skrivskyddad mapp) får aldrig ge tom ruta
+            # eller "kunde inte öppna" – visa det vi kan och säg varför.
+            try:
+                content = (
+                    errors_path.read_text(encoding="utf-8", errors="replace").strip()
+                    if errors_path.exists()
+                    else ""
+                )
+            except OSError as exc:
+                hint = (
+                    f"Felloggen kunde inte läsas just nu ({type(exc).__name__}). "
+                    "Stäng andra program som kan hålla filen och försök igen."
+                )
+                content = f"⚠️ {hint}\n\nFil: {errors_path}"
             self._log_edit.setPlainText(
                 content
                 if content
@@ -5872,13 +5909,30 @@ class MainWindow(QMainWindow):
             cursor = self._log_edit.textCursor()
             cursor.movePosition(cursor.MoveOperation.Start)
             self._log_edit.setTextCursor(cursor)
+            if hint:
+                self._status(hint, "warning")
             return
 
         log_path = self._log_path()
         if not log_path or not log_path.exists():
+            self._log_edit.setPlainText(
+                f"Ingen loggfil finns ännu ({today.isoformat()}).\n\n"
+                "Den skapas när appen skriver sin första loggpost."
+            )
             self._status("⚠️ Loggfil saknas", "warning")
             return
-        raw_text = log_path.read_text(encoding="utf-8-sig", errors="replace")
+        try:
+            raw_text = log_path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            self._log_edit.setPlainText(
+                f"⚠️ Loggfilen kunde inte läsas just nu ({type(exc).__name__}).\n\n"
+                f"Fil: {log_path}"
+            )
+            self._status(
+                "Loggfilen kunde inte läsas – stäng andra program som kan hålla den.",
+                "warning",
+            )
+            return
         today_only = filter_today_log_text(raw_text, today=today, default_date=today)
         self._log_edit.setPlainText(
             today_only
@@ -5993,13 +6047,19 @@ class MainWindow(QMainWindow):
         return len(keys)
 
     def _open_combined_errors(self) -> None:
+        """Öppna den samlade felloggen – alltid, även om filen inte kan öppnas externt.
+
+        Ordningen är medveten: felloggen visas först **i appen** (det är
+        det användaren bad om), och därefter försöker vi öppna filen i
+        systemets textredigerare. Misslyckas det senare är det ingen
+        förlust – innehållet står redan i fönstret.
+        """
+        path = self._ensure_logs_archived_and_cleaned()
+        self._set_log_view_mode("errors")
         try:
-            path = self._ensure_logs_archived_and_cleaned()
-            self._set_log_view_mode("errors")
             self._explorer(path)
         except Exception:
-            log.exception("Kunde inte öppna samlad fellogg")
-            self._status("Kunde inte öppna felloggen – kontrollera skrivbehörighet och ledigt diskutrymme.", "error")
+            log.debug("Kunde inte öppna felloggen externt", exc_info=True)
 
     def _open_log(self) -> None:
         try:
@@ -8862,7 +8922,23 @@ class MainWindow(QMainWindow):
             log.debug("resizeEvent reflow misslyckades", exc_info=True)
 
     def _explorer(self, path: Any) -> None:
-        resolved = str(Path(path).resolve())
+        """Öppna en fil eller mapp i systemets eget program.
+
+        ``os.startfile`` är genvägen på Windows men kan misslyckas (t.ex.
+        när filen just skapats eller saknar filassociation). Vi faller då
+        tillbaka på Qt:s egen öppning i stället för att ge upp – det är
+        skillnaden mellan "kunde inte öppna felloggen" och en öppnad fil.
+        """
+        target = Path(path)
+        if target.suffix and not target.exists():
+            # En loggfil som inte hunnit skapas ska ändå gå att öppna –
+            # hellre en tom fil än beskedet att den inte finns.
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.touch(exist_ok=True)
+            except OSError:
+                log.debug("Kunde inte skapa %s före öppning", target, exc_info=True)
+        resolved = str(target.resolve())
         try:
             if platform.system() == "Windows":
                 os.startfile(resolved)  # type: ignore[attr-defined]
@@ -8870,8 +8946,16 @@ class MainWindow(QMainWindow):
                 subprocess.run(["open", resolved], check=False)
             else:
                 subprocess.run(["xdg-open", resolved], check=False)
+            return
         except Exception:
             log.warning("Kunde inte öppna: %s", resolved, exc_info=True)
+        try:
+            from PyQt6.QtCore import QUrl
+
+            if QDesktopServices.openUrl(QUrl.fromLocalFile(resolved)):
+                return
+        except Exception:
+            log.debug("Qt kunde inte öppna %s", resolved, exc_info=True)
 
     def show(self) -> None:  # type: ignore[override]
         # Synkronisera både Qt och Win32 HWND (tvingar fram SW_SHOWNORMAL/SW_RESTORE

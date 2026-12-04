@@ -125,6 +125,27 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - Glömd kod återställs bara genom att filen `.data/addressbook_pin.json` tas bort – ingen bakdörr får byggas in.
 - **PDF-export av kontakter** (`core/contact_pdf.py`) sker helt lokalt via Qt (`QPdfWriter`): inga nya beroenden, ingen nättjänst, och kontakterna får aldrig ändras av exporten. Saknas Qt ska ett tydligt fel visas i stället för en krasch.
 
+## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
+
+- **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen
+  (`logs/errors.log`) sammanställs av en bakgrundstråd som håller låset
+  `logs/errors.lock`. Ett anrop från UI-tråden i samma sekund krockade förr
+  med sin egen bakgrundstråd (`BlockingIOError`) och appen påstod att
+  behörigheter eller diskutrymme var slut. Nu gäller: `collect_errors()`
+  kastar aldrig, saknad `logs/` och saknad `errors.log` skapas, och
+  knappen **visar innehållet i appens loggruta** även om filen inte kan
+  öppnas externt. `_explorer()` faller tillbaka på `QDesktopServices` när
+  `os.startfile`/`xdg-open` misslyckas. Låset får aldrig bli en dörr som
+  slår igen för användaren – registrera aldrig ett driftfel för det.
+- **En funnen uppdatering får aldrig ligga kvar oinstallerad i tyst läge.**
+  När en release väl är hittad (även via tyst 12-timmars-autosökning) ska
+  frågan visas så snart fönstret syns – exakt **en gång per release**
+  (`_pending_update_prompted`), aldrig medan appen ligger i trayen.
+  En ny release nollställer flaggan så att frågan kan ställas igen.
+- **Byggstämpeln är sanningen om vad som körs.** Rapporterar appen en
+  äldre `BUILD_ID` efter en installation är det ett fel som ska undersökas
+  – aldrig förklaras bort med "samma version".
+
 ## 17. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)
 - Efter **var 10:e chattmeddelande** ska en ny lista på **10 helt nya förbättringsförslag** (aldrig återbrukade från tidigare omgångar i `docs/forslagslogg.md`, `docs/25-produktforslag.md` eller `docs/VAD-SAKNAS.md`) **alltid skrivas ut direkt i chatten** och loggas i `docs/forslagslogg.md`.
 - Likaså ska begärda 25-listor med nya funktioner som konkurrenter saknar och användare efterfrågar **alltid skrivas ut i chatten** och bokföras så att de aldrig återbrukas senare.

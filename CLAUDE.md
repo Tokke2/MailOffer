@@ -31,3 +31,25 @@ Sammanfattning av stående hårda regler för **E-postofferten (`MailOffer`)**:
 - `find_email_leaks()` stoppar en release med riktiga e-postadresser; dokumentationsadresser (`example.com`, `example.se`, `*.test`) är OK.
 - `core/user_data_guard.py` garanterar att en uppdatering aldrig skriver över sparade uppgifter: bild före, kontroll efter, återställning + rollback vid avvikelse. Adresslistor, `Mallar/`, `.data/`, `logs/` och JSON/inställningar följer aldrig med i git eller release-paketet.
 - PIN-skydd (F42): `core/addressbook_pin.py` – add/delete kräver PIN när admin satt en; aldrig klartext, aldrig i loggen, väntetid efter 5 fel. Läsning/användning är alltid fri. PDF-export (F43) via `core/contact_pdf.py`, helt lokalt.
+
+## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
+
+- **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen
+  (`logs/errors.log`) sammanställs av en bakgrundstråd som håller låset
+  `logs/errors.lock`. Ett anrop från UI-tråden i samma sekund krockade förr
+  med sin egen bakgrundstråd (`BlockingIOError`) och appen påstod att
+  behörigheter eller diskutrymme var slut. Nu gäller: `collect_errors()`
+  kastar aldrig, saknad `logs/` och saknad `errors.log` skapas, och
+  knappen **visar innehållet i appens loggruta** även om filen inte kan
+  öppnas externt. `_explorer()` faller tillbaka på `QDesktopServices` när
+  `os.startfile`/`xdg-open` misslyckas. Låset får aldrig bli en dörr som
+  slår igen för användaren – registrera aldrig ett driftfel för det.
+- **En funnen uppdatering får aldrig ligga kvar oinstallerad i tyst läge.**
+  När en release väl är hittad (även via tyst 12-timmars-autosökning) ska
+  frågan visas så snart fönstret syns – exakt **en gång per release**
+  (`_pending_update_prompted`), aldrig medan appen ligger i trayen.
+  En ny release nollställer flaggan så att frågan kan ställas igen.
+- **Byggstämpeln är sanningen om vad som körs.** Rapporterar appen en
+  äldre `BUILD_ID` efter en installation är det ett fel som ska undersökas
+  – aldrig förklaras bort med "samma version".
+
