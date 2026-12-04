@@ -405,17 +405,37 @@ def upload_release_assets(
     paths: list[Path],
     *,
     token: str = "",
+    prune_stale_zips: bool = True,
 ) -> list[str]:
-    """Ladda upp (eller ersätt) release-tillgångar. Returnerar namnen."""
+    """Ladda upp (eller ersätt) release-tillgångar. Returnerar namnen.
+
+    Gamla paket från tidigare byggen tas bort samtidigt, så release-sidan
+    alltid innehåller exakt ett aktuellt zip-paket + dess manifest.
+    """
     uploaded: list[str] = []
     existing_assets = caller("GET", f"repos/{repo}/releases/{release_id}/assets?per_page=100", None)
+    assets = [a for a in (existing_assets or []) if isinstance(a, dict)]
     by_name = {
         str(asset.get("name")): int(asset.get("id"))
-        for asset in (existing_assets or [])
-        if isinstance(asset, dict) and asset.get("name") and asset.get("id")
+        for asset in assets
+        if asset.get("name") and asset.get("id")
     }
-    for path in paths:
-        path = Path(path)
+    if prune_stale_zips:
+        keep = {Path(path).name for path in paths}
+        for asset in assets:
+            name = str(asset.get("name") or "")
+            if name.lower().endswith(".zip") and name not in keep and asset.get("id"):
+                try:
+                    caller("DELETE", f"repos/{repo}/releases/assets/{int(asset['id'])}", None)
+                except Exception:
+                    pass
+    # Manifestet laddas upp SIST, så att det alltid beskriver det zip-paket
+    # som ligger bredvid det (aldrig ett halvuppladdat paket).
+    ordered = sorted(
+        (Path(p) for p in paths),
+        key=lambda p: (p.name.lower() == "release-manifest.json", p.name),
+    )
+    for path in ordered:
         if not path.is_file():
             continue
         if path.name in by_name:

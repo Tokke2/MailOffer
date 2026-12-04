@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path, PurePosixPath
+from unittest import mock
 
 from core.release_manifest import (
     MANIFEST_NAME,
@@ -145,6 +146,44 @@ class BundleTests(unittest.TestCase):
             self.assertIn("main.pyw", names)
             self.assertIn(MANIFEST_NAME, names)
             self.assertNotIn("Mallar/egen.txt", names)
+
+
+class AssetPruneTests(unittest.TestCase):
+    def test_old_zips_are_pruned_but_manifest_kept(self) -> None:
+        from tools.sync_latest_release import upload_release_assets
+
+        calls = []
+        deleted = []
+
+        def caller(method, endpoint, payload=None):
+            calls.append((method, endpoint))
+            if method == "GET":
+                return [
+                    {"id": 1, "name": "MailOffer-2026102376.zip"},
+                    {"id": 2, "name": "RELEASE-MANIFEST.json"},
+                ]
+            if method == "DELETE":
+                deleted.append(endpoint)
+            return {}
+
+        with tempfile.TemporaryDirectory() as folder:
+            new_zip = Path(folder) / "MailOffer-2026102377.zip"
+            new_zip.write_bytes(b"PK")
+            manifest = Path(folder) / "RELEASE-MANIFEST.json"
+            manifest.write_text("{}", encoding="utf-8")
+            with mock.patch(
+                "tools.sync_latest_release._upload_asset_gh", lambda *a, **k: None
+            ):
+                uploads = upload_release_assets(
+                    caller, "o/r", 5, [new_zip, manifest], prune_stale_zips=True
+                )
+
+        # Gamla zip-filen tas bort; manifestet laddas upp sist (efter zipen).
+        self.assertIn("repos/o/r/releases/assets/1", deleted)
+        self.assertEqual(uploads[-1], "RELEASE-MANIFEST.json")
+        self.assertEqual(
+            sorted(uploads), ["MailOffer-2026102377.zip", "RELEASE-MANIFEST.json"]
+        )
 
 
 if __name__ == "__main__":
