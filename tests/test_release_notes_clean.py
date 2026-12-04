@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Release-noten ska vara kort, sann och idempotent – byggd från repot."""
+
+from __future__ import annotations
+
+import unittest
+
+from tools.build_release_notes import (
+    build_history,
+    readme_sections,
+    render_clean_notes,
+)
+
+
+class CleanReleaseNotesTests(unittest.TestCase):
+    def test_notes_are_small_and_well_formed(self) -> None:
+        text = render_clean_notes(
+            build_id="2026102376",
+            version="1.0.0",
+            sha="a" * 40,
+            branch="arena/447b9635-mailoffer",
+            note="Glastyp scrollar inte längre med mushjulet.",
+        )
+        # Den gamla noten var 62 000 tecken; den nya ska vara några kilobyte.
+        self.assertLess(len(text), 15000)
+        self.assertEqual(text.count("<!-- build:"), 1)
+        self.assertIn("<!-- build: 2026102376 -->", text)
+        self.assertEqual(text.count("# 📧"), 1)
+        self.assertIn("## BUILD2026102376", text)
+        self.assertIn("Glastyp scrollar inte längre", text)
+        self.assertIn("## ✨ Funktioner", text)
+        self.assertIn("Rickard Längkvist", text)
+
+    def test_notes_are_idempotent(self) -> None:
+        first = render_clean_notes(build_id="2026102376", sha="b" * 40, note="Samma.")
+        second = render_clean_notes(build_id="2026102376", sha="b" * 40, note="Samma.")
+        self.assertEqual(first, second)
+
+    def test_notes_do_not_grow_between_builds(self) -> None:
+        small = render_clean_notes(build_id="2026102377", sha="c" * 40, note="Bygg A.")
+        again = render_clean_notes(build_id="2026102378", sha="d" * 40, note="Bygg B.")
+        self.assertLess(abs(len(small) - len(again)), 500)
+
+    def test_history_excludes_current_build_and_is_short(self) -> None:
+        history = build_history(limit=5, skip_build="2026102376")
+        self.assertLessEqual(len(history), 5)
+        self.assertFalse(any("2026102376" in line for line in history))
+        for line in history:
+            self.assertTrue(line.startswith("- **"))
+
+    def test_readme_sections_are_reused_verbatim(self) -> None:
+        features, getting_started = readme_sections()
+        self.assertTrue(features.startswith("## ✨ Funktioner"))
+        self.assertIn("Kom igång", getting_started)
+
+    def test_plain_note_becomes_a_bullet(self) -> None:
+        text = render_clean_notes(build_id="2026102379", note="Ingen punkt här")
+        self.assertIn("- Ingen punkt här", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

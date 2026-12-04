@@ -257,6 +257,7 @@ def sync_release(
     version: str = __version__,
     build_id: str = BUILD_ID,
     note: str = "",
+    keep_notes: bool = False,
     api: Optional[ApiCaller] = None,
 ) -> Tuple[str, int]:
     """Flytta versionstaggen till `commit_sha` och uppdatera releasen som `Latest`."""
@@ -299,14 +300,30 @@ def sync_release(
         else f"{APP_NAME} {version}"
     ) or f"{APP_NAME} {version}"
     old_body = str(existing.get("body") or "") if existing else ""
-    updated_body = render_release_notes(
-        old_body,
-        build_id=build_id,
-        version=version,
-        sha=sha,
-        branch=clean_branch,
-        note=note,
-    )
+    # Noten genereras från repot/git-historiken (liten, sann och idempotent).
+    # Den gamla noten används bara som reserv om genereringen misslyckas.
+    updated_body = old_body if keep_notes else ""
+    try:
+        if keep_notes:
+            raise RuntimeError("behåll noten")
+        from tools.build_release_notes import render_clean_notes
+
+        updated_body = render_clean_notes(
+            build_id=build_id,
+            version=version,
+            sha=sha,
+            branch=clean_branch,
+            note=note,
+        )
+    except Exception:
+        updated_body = render_release_notes(
+            old_body,
+            build_id=build_id,
+            version=version,
+            sha=sha,
+            branch=clean_branch,
+            note=note,
+        )
     target = clean_branch or sha
     payload = build_release_patch_payload(
         tag=tag,
@@ -475,6 +492,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="Publicera utan zip/manifest (bara tagg + notes).",
     )
+    parser.add_argument(
+        "--keep-notes",
+        action="store_true",
+        help="Behåll release-noten som den är (flytta bara taggen + assets).",
+    )
     args = parser.parse_args(argv)
 
     det_sha, det_branch = _detect_git_head_and_branch()
@@ -500,6 +522,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         commit_sha=sha,
         branch=branch,
         note=args.note,
+        keep_notes=args.keep_notes,
     )
 
     # 3. Paket + manifest som release-tillgångar, så även uppdateraren kan
