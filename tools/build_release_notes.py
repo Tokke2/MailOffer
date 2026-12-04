@@ -94,7 +94,7 @@ def default_note_for(build_id: str, sha: str = "", root: Path = ROOT) -> str:
     if build:
         try:
             proc = subprocess.run(
-                ["git", "log", "--pretty=%s", "-n", "400"],
+                ["git", "log", "--pretty=%s%x00%b%x01", "-n", "400"],
                 cwd=str(root),
                 text=True,
                 capture_output=True,
@@ -102,10 +102,19 @@ def default_note_for(build_id: str, sha: str = "", root: Path = ROOT) -> str:
             )
         except OSError:
             proc = None
-        for raw in ((proc.stdout or "").splitlines() if proc is not None else []):
-            match = re.match(rf"^BUILD\s+{re.escape(build)}\s*[:\-–]\s*(.+)$", raw.strip())
-            if match:
-                return match.group(1).strip()
+        for chunk in ((proc.stdout or "").split("\x01") if proc is not None else []):
+            subject, _, body = chunk.partition("\x00")
+            subject = subject.strip()
+            match = re.match(rf"^BUILD\s+{re.escape(build)}\s*[:\-–]\s*(.+)$", subject)
+            if not match:
+                continue
+            # Svensk "Not:"-rad i commit-texten går före det ASCII-transkriberade
+            # ämnet, så release-sidan får korrekt svenska (å ä ö).
+            for line in body.splitlines():
+                trailer = re.match(r"^\s*Not:\s*(.+)$", line.strip())
+                if trailer:
+                    return trailer.group(1).strip()
+            return match.group(1).strip()
     if sha:
         try:
             proc = subprocess.run(

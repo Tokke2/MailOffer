@@ -66,6 +66,32 @@ class CleanReleaseNotesTests(unittest.TestCase):
         # Alla kända bygg-ämnen beskriver ändringen, inte tomma ord.
         self.assertGreater(len(note), 10)
 
+    def test_swedish_note_trailer_wins_over_ascii_subject(self) -> None:
+        import subprocess
+
+        from tools import build_release_notes as brn
+
+        fake_log = (
+            "BUILD 2099000001: ascii utan prickar\x00"
+            "Co-authored-by: x <x@example.com>\n"
+            "Not: Riktig svensk beskrivning med å, ä och ö.\n\x01"
+        )
+        real_run = subprocess.run
+
+        def fake(*args, **kwargs):  # noqa: ANN001, ARG001
+            class Done:
+                stdout = fake_log
+                returncode = 0
+
+            return Done()
+
+        subprocess.run = fake
+        try:
+            note = brn.default_note_for("2099000001")
+        finally:
+            subprocess.run = real_run
+        self.assertEqual(note, "Riktig svensk beskrivning med å, ä och ö.")
+
     def test_default_note_is_empty_for_unknown_build(self) -> None:
         self.assertEqual(default_note_for("9999999999", sha=""), "")
 
