@@ -55,10 +55,27 @@ def is_advisory(text):
     return not _TRACE.search(flat)
 
 
+def is_test_fixture(text):
+    """True för medvetet kastade fel i testsviten (t.ex. "filen är låst").
+
+    Testerna simulerar låsta filer för att verifiera rollback. De raderna är
+    inte driftfel och får aldrig bli en permanent post i ``errors.log`` – det
+    var precis så en gammal "filen är låst"-post kunde ligga kvar i månader.
+    """
+    flat = re.sub(r"\s+", " ", str(text or ""))
+    return (
+        "/tests/" in flat.replace("\\", "/")
+        or "tests\\" in flat
+        or "unittest" in flat.lower() and "mock" in flat.lower()
+    )
+
+
 def is_error(text, source):
     if source.startswith(('native-crash-', 'startup_crash', 'low_level_crash')):
         return bool(text.strip())
     if is_advisory(text):
+        return False
+    if is_test_fixture(text):
         return False
     nested_info = re.search(r'\bstderr:\s*\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[,.]\d+)?\s*\|\s*(?:INFO|DEBUG|TRACE)\s*\|', text)
     if nested_info and "diagnostics" in source.lower() and not _TRACE.search(text):

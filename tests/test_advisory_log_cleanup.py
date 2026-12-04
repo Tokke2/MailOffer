@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.error_log import is_advisory, is_error
+from core.error_log import is_advisory, is_error, is_test_fixture
 from core.open_errors import open_issues, purge_advisory_issues, record_error
 
 ADVISORY_LINES = (
@@ -52,6 +52,24 @@ class AdvisoryClassificationTests(unittest.TestCase):
         )
         self.assertFalse(is_advisory(record))
         self.assertTrue(is_error(record, "app.log"))
+
+
+class TestFixtureNoiseTests(unittest.TestCase):
+    def test_simulated_test_failures_never_become_logged_errors(self) -> None:
+        traceback = (
+            "Traceback (most recent call last):\n"
+            '  File "/home/runner/work/MailOffer/MailOffer/tests/test_github_update.py", '
+            "line 688, in fail_on_z\n"
+            "    raise PermissionError('filen är låst')\n"
+            "PermissionError: filen är låst"
+        )
+        self.assertTrue(is_test_fixture(traceback))
+        self.assertFalse(is_error(traceback, "app.log"))
+
+    def test_real_locked_file_error_is_still_an_error(self) -> None:
+        real = "2026-12-03 10:00:00 | ERROR | core.app_update | PermissionError: filen är låst"
+        self.assertFalse(is_test_fixture(real))
+        self.assertTrue(is_error(real, "app.log"))
 
 
 class AdvisoryCleanupTests(unittest.TestCase):
