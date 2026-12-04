@@ -46,3 +46,16 @@ Denna logg säkerställer att varje ny 10-punktslista som presenteras var 10:e c
 8. **`#F38` – Export/import av enbart inställningar (utan kontakter)**: Ett litet `.json`-paket med profil-, mall- och utskicksinställningar för att flytta upplägget till en annan dator utan att röra adressboken.
 9. **`#F39` – Lokal "senast fungerade konfiguration"-återställning**: Om SMTP-inställningarna slutar fungera kan de senaste fungerande värdena återställas med ett klick, med lösenordet fortsatt utanför loggarna.
 10. **`#F40` – Summering av releasens innehåll i appens Om-dialog**: Om-dialogen visar antal filer, paketstorlek och manifestets build-id, så att en installation kan jämföras mot release-sidan utan att ladda ner något.
+
+## Omgång 11 (`#F41`–`#F50`) – 2026-11-24
+
+1. **`#F41` – "Uppdatera utan att röra något"-rapport**: Efter en uppdatering visas en kort kvitto-rad i statusfältet: `218 filer uppdaterade · 0 sparade uppgifter ändrade`, läst ur `user_data_guard`-kontrollen.
+2. **`#F42` – Låst adressboksläge**: Ett reglage i Kontakter som gör adresslistan skrivskyddad (bara läsning) under t.ex. en utbildningsdag, med tydlig rad i statusfältet i stället för dialoger.
+3. **`#F43` – Export av adressboken som läsbar PDF (lokalt)**: Tryckvänlig kontaktlista per kategori för pärmen i verkstaden, genererad helt lokalt utan molntjänst.
+4. **`#F44` – Automatisk kontroll att inga privata adresser följer med i release**: Knapp i Om-dialogen som kör samma e-postgrind som CI (`find_email_leaks`) mot den egna appmappen innan man publicerar.
+5. **`#F45` – "Visa vad som skickas"-förhandslista för release**: Lista över exakt vilka filer som ingår i paketet, med storlek och kategori, innan uppdateringen installeras.
+6. **`#F46` – Tyst mapphälsokontroll för nätverksmappar**: Om `Mallar/` eller ärendemappen ligger på en nätverksenhet som tappat kontakten visas en rad i statusfältet innan ett utskick i stället för ett felmeddelande efteråt.
+7. **`#F47` – Tidsstämplad återställningspunkt för hela profilen**: En kopia av inställningar + kontakter + mallar med datum i namnet, skapad med ett klick före en större ändring, med återställning från samma dialog.
+8. **`#F48` – Skrivskyddad "read-only"-start för support**: Startflagga som öppnar appen utan att kunna spara något, så en supportperson kan titta på inställningar och loggar utan att riskera data.
+9. **`#F49` – Diff mellan två säkerhetskopior**: Jämför två lokala backupfiler och visa vilka kontakter/mallar som tillkommit eller ändrats sedan den äldre kopian.
+10. **`#F50` – Kvitto på att mallmappen är intakt**: Efter uppdatering jämförs `Mallar/` mot en sparad checksumme-lista och visar "orörd sedan <datum>" i fliken Mallar.
