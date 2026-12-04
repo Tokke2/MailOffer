@@ -8,6 +8,7 @@ import unittest
 
 from tools.build_release_notes import (
     build_history,
+    default_note_for,
     readme_sections,
     render_clean_notes,
 )
@@ -53,6 +54,16 @@ class CleanReleaseNotesTests(unittest.TestCase):
         features, getting_started = readme_sections()
         self.assertTrue(features.startswith("## ✨ Funktioner"))
         self.assertIn("Kom igång", getting_started)
+
+    def test_default_note_comes_from_the_build_commit(self) -> None:
+        # CI-synken körs utan --note och ska då använda byggens egen
+        # beskrivning, aldrig en tom "teknisk förbättring".
+        note = default_note_for("2026102376")
+        self.assertTrue(note)
+        self.assertNotIn("Teknisk förbättring", note)
+
+    def test_default_note_is_empty_for_unknown_build(self) -> None:
+        self.assertEqual(default_note_for("9999999999", sha=""), "")
 
     def test_plain_note_becomes_a_bullet(self) -> None:
         text = render_clean_notes(build_id="2026102379", note="Ingen punkt här")

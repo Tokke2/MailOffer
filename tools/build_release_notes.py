@@ -84,6 +84,45 @@ def build_history(root: Path = ROOT, *, limit: int = 12, skip_build: str = "") -
     return lines
 
 
+def default_note_for(build_id: str, sha: str = "", root: Path = ROOT) -> str:
+    """Byggens egen beskrivning från git-historiken (ämnesraden efter ``BUILD``).
+
+    Används när release-synken körs utan ``--note`` (t.ex. i CI), så att
+    release-sidan alltid beskriver den faktiska ändringen.
+    """
+    build = str(build_id or "").strip()
+    if build:
+        try:
+            proc = subprocess.run(
+                ["git", "log", "--pretty=%s", "-n", "400"],
+                cwd=str(root),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        except OSError:
+            proc = None
+        for raw in ((proc.stdout or "").splitlines() if proc is not None else []):
+            match = re.match(rf"^BUILD\s+{re.escape(build)}\s*[:\-–]\s*(.+)$", raw.strip())
+            if match:
+                return match.group(1).strip()
+    if sha:
+        try:
+            proc = subprocess.run(
+                ["git", "show", "-s", "--pretty=%s", str(sha)],
+                cwd=str(root),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            subject = (proc.stdout or "").strip()
+            if subject:
+                return subject
+        except OSError:
+            pass
+    return ""
+
+
 def _clean_note(note: str) -> str:
     text = str(note or "").strip()
     if not text:

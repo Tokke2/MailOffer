@@ -306,14 +306,18 @@ def sync_release(
     try:
         if keep_notes:
             raise RuntimeError("behåll noten")
-        from tools.build_release_notes import render_clean_notes
+        from tools.build_release_notes import default_note_for, render_clean_notes
 
+        # Utan --note: återanvänd byggens egen beskrivning från git-historiken,
+        # så att CI-synken aldrig skriver "teknisk förbättring" i stället för
+        # det som faktiskt ändrades.
+        effective_note = str(note or "").strip() or default_note_for(build_id, sha)
         updated_body = render_clean_notes(
             build_id=build_id,
             version=version,
             sha=sha,
             branch=clean_branch,
-            note=note,
+            note=effective_note,
         )
     except Exception:
         updated_body = render_release_notes(
