@@ -190,7 +190,7 @@ def render_clean_notes(
         parts.extend(history)
         parts.append("")
     parts.append("## Licens")
-    parts.append("© 2026 Rickard Längkvist. Se `LICENSE` i paketet.")
+    parts.append("Fri användning privat och kommersiellt enligt `LICENSE` i paketet.")
     text = "\n".join(parts)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip() + "\n"

@@ -50,7 +50,15 @@ class CleanReleaseNotesTests(unittest.TestCase):
         # Inga betalnings-/personuppgifter på release-sidan (Swish, PayPal,
         # Ko-fi och e-postadresser hör till appen, inte till release-noten).
         lowered = text.lower()
-        for forbidden in ("0721817177", "rickard3dprint", "ko-fi.com", "paypal", "swish"):
+        for forbidden in (
+            "0721817177",
+            "rickard3dprint",
+            "ko-fi.com",
+            "paypal",
+            "swish",
+            "rickard",
+            "längkvist",
+        ):
             self.assertNotIn(forbidden, lowered)
         self.assertNotRegex(text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
