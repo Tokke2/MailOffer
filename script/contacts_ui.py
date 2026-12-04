@@ -110,7 +110,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # PyQt6
 from PyQt6.QtCore import QTimer, Qt
@@ -150,6 +150,7 @@ from core.email_lists import (
     safe_txt_filename,
 )
 from core.event_bus import EventBus
+from core.addressbook_pin import PinStore
 from core.i18n import tr
 
 # ui
@@ -300,12 +301,65 @@ class ContactStore:
         self,
         data_path: Path,
         event_bus: Optional[EventBus] = None,
+        pin_store: Optional[PinStore] = None,
     ) -> None:
         self._data_path = Path(data_path)
         self._bus = event_bus
         self._lock = threading.RLock()
         self._contacts: Dict[str, Contact] = {}
+        # (F42) Administratörens PIN-kod skyddar add/delete. Ingen kod satt
+        # = inget skydd, precis som tidigare.
+        # Skapas först vid behov (se ``pin``-propertyn).
+        self._pin = pin_store
         self._load()
+
+    # ── PIN-skydd (F42) ────────────────────────────────────────────────
+    @property
+    def pin(self):
+        """PIN-butiken – skapas först när den behövs."""
+        if self._pin is None:
+            self._pin = self._make_pin_store()
+        return self._pin
+
+    def _make_pin_store(self):
+        """Ladda PIN-butiken sent, så att klassen kan testas isolerat."""
+        try:
+            try:
+                from core.addressbook_pin import PinStore as _PinStore
+            except Exception:  # pragma: no cover - paketet saknas
+                from addressbook_pin import PinStore as _PinStore  # type: ignore
+            parent = self._data_path.parent
+            base = parent.parent if parent.name == "adresslistor" else parent
+            return _PinStore(base)
+        except Exception:  # pragma: no cover - aldrig krascha på PIN-skydd
+            return None
+
+    def _pin_gate(self, action: str, pin: object = "") -> Tuple[bool, str]:
+        """Släpp igenom om inget skydd finns, annars kräv rätt kod."""
+        store = self.pin
+        if store is None:
+            return True, ""
+        return store.require(action, pin)
+
+    def pin_required(self) -> bool:
+        store = self.pin
+        return bool(store is not None and store.enabled)
+
+    def check_pin(self, action: str, pin: object = "") -> Tuple[bool, str]:
+        """Får ``action`` ("add"/"delete") utföras just nu?"""
+        return self._pin_gate(action, pin)
+
+    def rotate_pin(self, new_pin: str, current_pin: str = "") -> Tuple[bool, str]:
+        store = self.pin
+        if store is None:
+            return False, "PIN-skyddet är inte tillgängligt."
+        return store.set_pin(new_pin, current_pin=current_pin)
+
+    def clear_pin(self, current_pin: str = "") -> Tuple[bool, str]:
+        store = self.pin
+        if store is None:
+            return False, "PIN-skyddet är inte tillgängligt."
+        return store.clear(current_pin=current_pin)
 
     @property
     def path(self) -> Path:
@@ -411,7 +465,10 @@ class ContactStore:
         self._load()
         self._publish("reload")
 
-    def add(self, contact: Contact) -> bool:
+    def add(self, contact: Contact, pin: object = "") -> bool:
+        if not self._pin_gate("add", pin)[0]:
+            log.warning("ContactStore: tillägg blockerat av PIN-skydd")
+            return False
         contact.normalize()
         with self._lock:
             if contact.email in self._contacts:
@@ -429,7 +486,15 @@ class ContactStore:
         group: str = "",
         language: str = "sv",
         categories: Optional[List[str]] = None,
+        pin: object = "",
+        _pin_checked: bool = False,
     ) -> Contact:
+        if not _pin_checked and self.pin_required():
+            # Nya adresser kräver PIN; en ren uppdatering av en befintlig
+            # kontakt (namn/företag/språk) gör det inte.
+            known = email.strip().lower() in self._contacts
+            if not known and not self._pin_gate("add", pin)[0]:
+                raise PermissionError("PIN-kod krävs för att lägga till adresser.")
         cats = list(categories) if categories else []
         if group and group not in cats:
             cats.append(group)
@@ -488,7 +553,10 @@ class ContactStore:
         self._publish("merge")
         return backup
 
-    def delete(self, email: str) -> bool:
+    def delete(self, email: str, pin: object = "") -> bool:
+        if not self._pin_gate("delete", pin)[0]:
+            log.warning("ContactStore: borttagning blockerad av PIN-skydd")
+            return False
         normalized = email.strip().lower()
         with self._lock:
             if normalized not in self._contacts:
@@ -567,13 +635,20 @@ class ContactStore:
         *,
         category: str = "",
         default_language: str = "sv",
+        pin: object = "",
     ) -> Dict[str, int]:
-        """Slå ihop en tolkad e-postlista med adressboken och spara en gång."""
+        """Slå ihop en tolkad e-postlista med adressboken och spara en gång.
+
+        (F42) Med PIN-skydd på: nya adresser hoppas över med en räknare i
+        ``stats["locked"]`` i stället för att importen avbryts. Befintliga
+        kontakter får fortfarande uppdaterad kategori/språk.
+        """
         stats = {
             "added": 0,
             "updated": 0,
             "invalid": int(parsed.invalid),
             "duplicates": int(parsed.duplicates),
+            "locked": 0,
         }
         forced_category = str(category or "").strip()
         fallback_language = (
@@ -630,6 +705,9 @@ class ContactStore:
                 )
 
                 if existing is None:
+                    if self.pin_required() and not self._pin_gate("add", pin)[0]:
+                        stats["locked"] += 1
+                        continue
                     self._contacts[email] = merged
                     stats["added"] += 1
                     changed = True
@@ -652,12 +730,14 @@ class ContactStore:
         *,
         category: str = "",
         default_language: str = "sv",
+        pin: object = "",
     ) -> Dict[str, int]:
         """Importera inklistrad text/CSV/Excel-rader till adressboken."""
         return self._import_parsed_email_list(
             parse_email_list_text(text),
             category=category,
             default_language=default_language,
+            pin=pin,
         )
 
     def import_email_list(
@@ -666,12 +746,14 @@ class ContactStore:
         *,
         category: str = "",
         default_language: str = "sv",
+        pin: object = "",
     ) -> Dict[str, int]:
         """Importera en .txt/.csv/.tsv-fil med adresser och metadata."""
         return self._import_parsed_email_list(
             read_email_list_file(path),
             category=category,
             default_language=default_language,
+            pin=pin,
         )
 
     def import_csv(self, path: str, encoding: str = "utf-8") -> Dict[str, int]:
@@ -768,11 +850,14 @@ class _ContactEditDialog(QDialog):
         store: Optional[ContactStore] = None,
         theme_engine: Optional[StyleEngine] = None,
         edit_contact: Optional[Contact] = None,
+        pin: object = "",
     ) -> None:
         super().__init__(parent)
         self._store = store
         self._style = theme_engine
         self._edit = edit_contact
+        # (F42) PIN-koden som redan godkänts av anroparen.
+        self._pin = pin
         self._result: Optional[Contact] = None
         self._checks: Dict[str, QCheckBox] = {}
 
@@ -895,13 +980,18 @@ class _ContactEditDialog(QDialog):
         except Exception:
             language = "sv"
         if self._store:
-            self._result = self._store.upsert(
-                email=email,
-                name=self._name.text().strip(),
-                company=self._company.text().strip(),
-                language=language,
-                categories=categories,
-            )
+            try:
+                self._result = self._store.upsert(
+                    email=email,
+                    name=self._name.text().strip(),
+                    company=self._company.text().strip(),
+                    language=language,
+                    categories=categories,
+                    pin=self._pin,
+                )
+            except PermissionError as exc:
+                QMessageBox.warning(self, "🔒 PIN-kod krävs", str(exc))
+                return
         log.info(
             "_ContactEditDialog: sparade %s språk=%s kategorier=%s",
             email, language, categories,
@@ -1210,6 +1300,8 @@ class ContactsTab(QWidget):
             ("✏️ Redigera", self._edit_selected, "accent"),
             ("🗑️ Ta bort", self._delete_selected, "danger"),
             ("🔎 Granska dubbletter", self._review_duplicates, "accent"),
+            # (F42) Administratörens PIN-kod för att lägga till/ta bort.
+            ("🔒 PIN-skydd", self._manage_pin, "purple"),
         ]:
             button = QPushButton(text)
             button.setProperty("cssClass", css_class)
@@ -1230,6 +1322,12 @@ class ContactsTab(QWidget):
         btn_export = QPushButton("📤 Exportera CSV")
         btn_export.clicked.connect(self._export_csv)
         csv_row.addWidget(btn_export)
+
+        # (F43) Tryckvänlig kontaktlista som PDF – helt lokalt.
+        btn_pdf = QPushButton("📄 Exportera PDF")
+        btn_pdf.setToolTip("Tryckvänlig kontaktlista för pärmen (skapas lokalt)")
+        btn_pdf.clicked.connect(self._export_pdf)
+        csv_row.addWidget(btn_pdf)
 
         btn_export_category = QPushButton(tr("emaillist.export_category_btn"))
         btn_export_category.clicked.connect(self._export_category_txt)
@@ -1265,6 +1363,13 @@ class ContactsTab(QWidget):
         self._sel_label.setProperty("cssClass", "subtext")
         push_row.addWidget(self._sel_label)
         info_layout.addLayout(push_row)
+
+        # (F42) Tydlig rad när adressboken är PIN-skyddad.
+        self._pin_badge = QLabel("")
+        self._pin_badge.setProperty("cssClass", "subtext")
+        self._pin_badge.setWordWrap(True)
+        self._pin_badge.setVisible(False)
+        info_layout.addWidget(self._pin_badge)
 
         self._summary = QLabel("")
         self._summary.setProperty("cssClass", "subtext")
@@ -1438,6 +1543,7 @@ class ContactsTab(QWidget):
         """Uppdatera kontaktlistan utifrån sök + kategori + sortering."""
         if not self._store:
             return
+        self._update_pin_badge()
 
         query = self._search.text().strip()
         category = self._group_cb.currentText()
@@ -1586,8 +1692,43 @@ class ContactsTab(QWidget):
                 )
 
     # ── CRUD ────────────────────────────────────────────────────────────
+    def _manage_pin(self) -> None:
+        """(F42) Sätt, byt eller ta bort PIN-skyddet för adressboken."""
+        if not self._store:
+            return
+        from ui.addressbook_lock import PinSettingsDialog
+
+        PinSettingsDialog(self._store.pin, self).exec()
+        self._update_pin_badge()
+
+    def _ask_pin(self, action: str) -> Optional[str]:
+        """Fråga efter PIN-koden när skyddet är på. None = avbrutet."""
+        if not self._store or not self._store.pin_required():
+            return ""
+        from ui.addressbook_lock import PinDialog
+
+        return PinDialog.ask(self._store.pin, action, self)
+
+    def _update_pin_badge(self) -> None:
+        """Visa i sammanfattningen om adressboken är PIN-skyddad."""
+        if not hasattr(self, "_pin_badge") or not self._store:
+            return
+        try:
+            protected = self._store.pin_required()
+        except Exception:
+            protected = False
+        self._pin_badge.setText(
+            "🔒 Adressboken är PIN-skyddad (krävs för att lägga till/ta bort)."
+            if protected
+            else ""
+        )
+        self._pin_badge.setVisible(bool(protected))
+
     def _add_contact(self) -> None:
-        dialog = _ContactEditDialog(self, self._store, self._style)
+        pin = self._ask_pin("add")
+        if pin is None:
+            return
+        dialog = _ContactEditDialog(self, self._store, self._style, pin=pin)
         result = dialog.show()
         if result:
             self.refresh_list()
@@ -1608,6 +1749,9 @@ class ContactsTab(QWidget):
         emails = self._get_selected_emails()
         if not emails:
             return
+        pin = self._ask_pin("delete")
+        if pin is None:
+            return
         count = len(emails)
         message = (
             f"Ta bort '{emails[0]}'?"
@@ -1625,7 +1769,7 @@ class ContactsTab(QWidget):
             return
         if self._store:
             for email in emails:
-                self._store.delete(email)
+                self._store.delete(email, pin=pin)
         self.refresh_list()
 
     def _push_all(self, target: str) -> None:
@@ -1907,6 +2051,57 @@ class ContactsTab(QWidget):
             )
         except Exception as exc:
             QMessageBox.critical(self, "❌ Export misslyckades", str(exc))
+
+    def _export_pdf(self) -> None:
+        """(F43) Skriv en tryckvänlig kontaktlista som PDF, helt lokalt."""
+        if not self._store:
+            return
+        from core.contact_pdf import PdfUnavailable, write_contacts_pdf
+
+        contacts = list(getattr(self, "_last_visible", []) or [])
+        if not contacts:
+            contacts = self._store.all()
+        if not contacts:
+            QMessageBox.information(
+                self, "📄 Exportera PDF", "Det finns inga kontakter att skriva ut."
+            )
+            return
+        category = self._group_cb.currentText() if hasattr(self, "_group_cb") else ""
+        if category in ("", "(Alla)"):
+            category = "Alla kontakter"
+        try:
+            suggested = str(Path.home() / f"Kontakter – {category}.pdf")
+        except Exception:
+            suggested = f"Kontakter – {category}.pdf"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Spara kontaktlista som PDF", suggested, "PDF-filer (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            target = write_contacts_pdf(path, contacts, category=category)
+        except PdfUnavailable as exc:
+            QMessageBox.warning(
+                self,
+                "📄 Exportera PDF",
+                "PDF-skrivaren är inte tillgänglig i den här installationen.\n"
+                f"({exc})",
+            )
+            return
+        except Exception as exc:
+            QMessageBox.critical(self, "📄 Exportera PDF", f"Kunde inte skapa PDF:en:\n{exc}")
+            log.exception("PDF-export misslyckades")
+            return
+        # Ingen egen statusrad finns i fliken – använd sammanfattningen.
+        try:
+            self._summary.setText(f"📄 Kontaktlistan sparades: {target}")
+        except Exception:
+            pass
+        QMessageBox.information(
+            self, "📄 Exportera PDF", f"Kontaktlistan sparades:\n{target}"
+        )
 
     def list_all(self) -> List[Contact]:
         """Returnera alla kontakter – för extern användning."""

@@ -25,6 +25,12 @@ rättighetsinnehavares villkor. Licens: se `LICENSE`.
 - 👥 **Kontakter & grupper** med språk per mottagare; importera listor
   från TXT/CSV/TSV eller klistra in från Excel
 - 💾 **Säkerhetskopiering** och återställning (lösenord följer aldrig med)
+- 🔒 **PIN-skydd för adressboken** – administratören sätter en kod som
+  krävs för att lägga till eller ta bort adresser (läsa och använda går
+  alltid). Glömd kod återställs genom att ta bort
+  `.data/addressbook_pin.json`
+- 📄 **Kontaktlista som PDF** – tryckvänlig lista för pärmen, skapad
+  lokalt utan molntjänst
 - 🔄 **Uppdatering från GitHub Releases** – verifieras med SHA-256 innan
   något installeras; sparade uppgifter rörs aldrig
 - 🌐 Gränssnitt på svenska/engelska, systembricka och autostart

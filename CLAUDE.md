@@ -30,3 +30,4 @@ Sammanfattning av stående hårda regler för **E-postofferten (`MailOffer`)**:
 - Copyright finns i `LICENSE`, `core/version.py` och donationsdialogen (som är orörd).
 - `find_email_leaks()` stoppar en release med riktiga e-postadresser; dokumentationsadresser (`example.com`, `example.se`, `*.test`) är OK.
 - `core/user_data_guard.py` garanterar att en uppdatering aldrig skriver över sparade uppgifter: bild före, kontroll efter, återställning + rollback vid avvikelse. Adresslistor, `Mallar/`, `.data/`, `logs/` och JSON/inställningar följer aldrig med i git eller release-paketet.
+- PIN-skydd (F42): `core/addressbook_pin.py` – add/delete kräver PIN när admin satt en; aldrig klartext, aldrig i loggen, väntetid efter 5 fel. Läsning/användning är alltid fri. PDF-export (F43) via `core/contact_pdf.py`, helt lokalt.

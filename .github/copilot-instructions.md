@@ -20,3 +20,4 @@ Läs och följ alla permanenta hårda regler i `AGENTS.md` och `docs/forslagslog
 - Var 10:e chattmeddelande: skriv alltid ut 10 helt nya, ej återbrukade förslag direkt i chatten och logga dem i `docs/forslagslogg.md`. 25-listor med nya konkurrentförslag skrivs alltid direkt i chatten och sparas i `docs/25-produktforslag.md`.
 - Personuppgifter: release-noten och README ska vara korta och aldrig innehålla personnamn, e-postadresser, Swish-nummer eller PayPal/Ko-fi-profiler. Copyright finns i `LICENSE`, `core/version.py` och donationsdialogen.
 - Användardata: `core/user_data_guard.py` – en uppdatering får aldrig skriva över adresslistor, `Mallar/`, `.data/`, `logs/` eller inställningar; avvikelse ger återställning och rollback.
+- Adressbokens PIN-skydd (F42) krävs för add/delete, aldrig för läsning; PIN får aldrig sparas i klartext eller loggas. Kontaktlista som PDF (F43) skapas lokalt med Qt.

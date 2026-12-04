@@ -21,10 +21,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-      # Endast python-docx behövs i CI (DOCX-roundtrip-testet).
-      # UI-testerna behöver PyQt6 och hoppas över automatiskt utan den.
+      # python-docx behövs för DOCX-roundtrip. PyQt6 installeras så att
+      # PDF-exporten (F43) och kontaktbutikens PIN-grind (F42) faktiskt
+      # testas i CI i stället för att hoppas över; testerna hoppar ändå
+      # över automatiskt om Qt inte kan laddas.
       - name: Installera testberoenden
-        run: pip install python-docx==1.1.2
+        run: |
+          pip install python-docx==1.1.2 PyQt6==6.7.0
       - name: Kompilera alla Python-filer
         run: python -m compileall -q main.pyw core ui script tests
       - name: Kör enhetstester

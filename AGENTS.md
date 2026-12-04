@@ -119,6 +119,12 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - **Användardata skrivs aldrig över vid uppdatering**: `core/user_data_guard.py` är enda sanningen. `apply_update_from_dir()` tar en bild av användardatan före kopieringen, verifierar efteråt och **återställer filerna + backar hela uppdateringen** om något ändrats. `extract_update_zip()` tar bort användardata som smugits in i paketet. Gäller även inställningar i `%APPDATA%\E-postofferten`, `~/Library/Application Support/E-postofferten` och `~/.config/E-postofferten`.
 - **Självläkning vid start**: `core/self_heal.py: self_check()` återskapar `logs/`, `.data/` och `Mallar/`, lagar en trasig `email_settings.json` (den gamla filen flyttas till `*.broken-<tid>`, raderas aldrig), skapar `app.log`/`errors.log`, städar halva nedladdningar och cachar äldre än 7 dagar (max 512 MB). Tyst, idempotent och kastar aldrig vidare fel – appen ska alltid starta.
 
+## 19. HÅRD REGEL – PIN-skydd för adressboken och lokal PDF-export (F42/F43)
+- **Adressboken kan PIN-skyddas av administratören** (`core/addressbook_pin.py`, `ui/addressbook_lock.py`). Koden krävs för att **lägga till och ta bort** adresser (`ContactStore.add/delete/upsert`, import, wizard). Att läsa, filtrera, exportera eller använda adresserna som mottagare ska **aldrig** kräva PIN.
+- PIN-koden får **aldrig sparas i klartext** (PBKDF2-HMAC-SHA256, 200 000 iterationer, salt per installation, konstant-tidsjämförelse) och får **aldrig** loggas. `LOCKOUT_AFTER = 5` felaktiga försök ger `LOCKOUT_SECONDS = 30` väntetid.
+- Glömd kod återställs bara genom att filen `.data/addressbook_pin.json` tas bort – ingen bakdörr får byggas in.
+- **PDF-export av kontakter** (`core/contact_pdf.py`) sker helt lokalt via Qt (`QPdfWriter`): inga nya beroenden, ingen nättjänst, och kontakterna får aldrig ändras av exporten. Saknas Qt ska ett tydligt fel visas i stället för en krasch.
+
 ## 17. HÅRD REGEL – Förslagslistor skrivs ALLTID ut i chatten (10 nya var 10:e meddelande + 25 unika konkurrentförslag)
 - Efter **var 10:e chattmeddelande** ska en ny lista på **10 helt nya förbättringsförslag** (aldrig återbrukade från tidigare omgångar i `docs/forslagslogg.md`, `docs/25-produktforslag.md` eller `docs/VAD-SAKNAS.md`) **alltid skrivas ut direkt i chatten** och loggas i `docs/forslagslogg.md`.
 - Likaså ska begärda 25-listor med nya funktioner som konkurrenter saknar och användare efterfrågar **alltid skrivas ut i chatten** och bokföras så att de aldrig återbrukas senare.
