@@ -33,3 +33,16 @@ Denna logg säkerställer att varje ny 10-punktslista som presenteras var 10:e c
 8. **`#F28` – Rad-för-rad-diff mellan mallversioner**: Versionshanteraren kan visa exakt vilka rader som ändrades mellan två sparade versioner av samma mall, i stället för att bara lista datum och storlek.
 9. **`#F29` – "Kopiera som tabellrad"**: Ett klick kopierar ifyllda fältvärden (ämne, modell, regnr, ruta, mottagare) som en tabbseparerad rad redo att klistras in i verkstadens eget kalkylark.
 10. **`#F30` – Påminnelse om ny build legat ospårad**: Om en nyare build funnits tillgänglig i mer än 14 dagar utan att appen uppdaterats visas en diskret rad i Om-dialogen med vad som förbättrats – ingen popup, ingen tvångsuppdatering.
+
+## Omgång 10 (`#F31`–`#F40`) – 2026-11-24
+
+1. **`#F31` – "Vad ändrades?"-panel i uppdateringsdialogen**: Innan en ny build installeras visas de 3–5 punkter som faktiskt ändrats, lästa ur releasens manifest/not, i stället för enbart versionsnummer.
+2. **`#F32` – Egen kontrollsummering av utskicket**: En kort SHA-256-rad per skickat ärende (ämne + bilagor) sparas lokalt, så att man i efterhand kan bevisa exakt vilka filer som gick ut vid ett givet tillfälle.
+3. **`#F33` – Leverantörssvars-påminnelse utan server**: Efter valfritt antal timmar utan svar på en förfrågan markeras raden i Skicka-historik med "väntar på svar sedan …", utan push-notiser eller molnkonto.
+4. **`#F34` – Lokal reservdelsöversättning för DE/PL/LT-ordlistor**: Ett litet ordlistepaket per språk med granskningsläge där nya ord läggs till direkt från förhandsgranskningen, sparat lokalt under `Mallar/ordlistor/`.
+5. **`#F35` – "Skuggläge" för att testa en ny mall på historiska ärenden**: Välj ett tidigare ärende och se hur mallen skulle ha sett ut med dess värden, innan mallen tas i skarp drift.
+6. **`#F36` – Fältvärdes-historik per platshållare**: När `::modell::` fylls i föreslås de senaste 10 värdena för just den mallen, med frekvens så att vanligaste modellen hamnar överst.
+7. **`#F37` – Tyst kontroll av skrivbehörighet före utskick**: Om mallen eller ärendemappen ligger på en nätverksenhet som tappat anslutningen visas en rad i statusfältet innan sändning, i stället för ett misslyckat utskick.
+8. **`#F38` – Export/import av enbart inställningar (utan kontakter)**: Ett litet `.json`-paket med profil-, mall- och utskicksinställningar för att flytta upplägget till en annan dator utan att röra adressboken.
+9. **`#F39` – Lokal "senast fungerade konfiguration"-återställning**: Om SMTP-inställningarna slutar fungera kan de senaste fungerande värdena återställas med ett klick, med lösenordet fortsatt utanför loggarna.
+10. **`#F40` – Summering av releasens innehåll i appens Om-dialog**: Om-dialogen visar antal filer, paketstorlek och manifestets build-id, så att en installation kan jämföras mot release-sidan utan att ladda ner något.
