@@ -33,6 +33,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.release_manifest import build_manifest, release_stats
+from core.release_verify import verify_release_ready
 from core.version import APP_NAME, BUILD_ID, __version__
 
 DEFAULT_REPO = "Tokke2/MailOffer"
@@ -88,6 +90,110 @@ def build_release_patch_payload(
         "prerelease": False,
         "make_latest": "true",
     }
+
+
+def clean_release_body(body: str, *, build_id: str, keep_history: int = 5) -> str:
+    """Rensa release-noten: bort med dubbletter, daterade fil-listningar och skräp.
+
+    Noten ska vara kort och sann: aktuell build överst, sedan funktioner,
+    kom igång och högst `keep_history` senaste byggavsnitt. Äldre
+    "Uppdaterade filer – <datum>"-block och upprepade meningar tas bort.
+    """
+    text = str(body or "")
+    # Ta bort build-markören (sätts om sist).
+    text = re.sub(r"<!--\s*build:\s*[^>]*-->", "", text, flags=re.IGNORECASE)
+    # Ta bort daterade fil-listningar ("## Uppdaterade filer – <datum>") och
+    # allt som hör till dem, ända fram till nästa rubrik. Radbaserat, så att
+    # resten av noten (funktioner, bygghistorik) aldrig kan slukas.
+    kept: list[str] = []
+    skipping = False
+    for line in text.splitlines():
+        if re.match(r"^#{1,3}\s", line):
+            skipping = bool(
+                re.match(
+                    r"^#{1,3}\s*Uppdaterade filer\b|^#{1,3}\s*\d{1,2}\s+\w+\s+\d{4}\b",
+                    line,
+                    flags=re.IGNORECASE,
+                )
+            )
+            if skipping:
+                continue
+        if not skipping:
+            kept.append(line)
+    text = "\n".join(kept)
+    # Ta bort gamla "Nytt i bygg NNNN"-rader (de hör till historiken, inte noten).
+    text = re.sub(r"^\*\*Nytt i bygg \d+.*?\*\*\s*$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\*\*Aktuellt bygg \d+.*?\*\*\s*$", "", text, flags=re.MULTILINE)
+    # Behåll bara de N senaste "## BUILD..."-avsnitten. (Byggavsnitten ligger
+    # ofta FÖRE funktionslistan i den gamla noten, så de plockas ut var de än
+    # står och läggs sist – annars tappas historiken vid nästa körning.)
+    parts = re.split(r"^(?=##\s*BUILD\d+)", text, flags=re.MULTILINE)
+    head: list[str] = []
+    builds: list[str] = []
+    for part in parts:
+        stripped = part.lstrip()
+        if re.match(r"^##\s*BUILD\d+", stripped):
+            builds.append(stripped if stripped.endswith("\n") else stripped + "\n")
+        else:
+            head.append(part)
+    body_out = "".join(head)
+    if builds and keep_history > 0:
+        body_out = body_out.rstrip() + "\n\n" + "".join(builds[-keep_history:])
+    # Kollapsa 3+ tomma rader till en.
+    body_out = re.sub(r"\n{3,}", "\n\n", body_out).strip()
+    return body_out
+
+
+def render_release_notes(
+    body: str,
+    *,
+    build_id: str,
+    version: str = __version__,
+    sha: str = "",
+    branch: str = "",
+    note: str = "",
+    keep_history: int = 5,
+) -> str:
+    """Bygg en ren, verifierbar release-not utan dubbletter."""
+    clean = clean_release_body(body, build_id=build_id, keep_history=keep_history)
+    header = (
+        f"<!-- build: {build_id} -->\n\n"
+        f"# 📧 {APP_NAME} {version}\n\n"
+        f"**Aktuell build: `{build_id}`** · branch `{branch or 'okänd'}` · "
+        f"commit `{str(sha)[:12] or 'okänd'}`\n"
+    )
+    stats = ""
+    try:
+        root_stats = release_stats(ROOT)
+        stats = (
+            f"\nPaketet innehåller **{root_stats['count']} filer** "
+            f"({round(int(root_stats['bytes']) / 1e6, 1)} MB) och "
+            f"verifieras med SHA-256 av appens egen uppdaterare.\n"
+        )
+    except Exception:
+        pass
+    block = f"## BUILD{build_id}\n"
+    clean_note = str(note or "").strip()
+    if clean_note:
+        block += clean_note + "\n"
+    else:
+        block += "- Se ändringslistan nedan.\n"
+    rebuilt = clean
+    # Ta bort en tidigare genererad toppsektion så att upprepade körningar
+    # ger exakt samma text (idempotent).
+    rebuilt = re.sub(
+        r"^# 📧.*?\n\s*\*\*Aktuell build:.*?\n(?:\s*Paketet innehåller.*?\n)?",
+        "",
+        rebuilt,
+        count=1,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    rebuilt = re.sub(r"^# 📧.*?\n", "", rebuilt, count=1, flags=re.MULTILINE)
+    rebuilt = rebuilt.strip()
+    # Säkerställ att byggrubriken inte dubbleras.
+    if f"## BUILD{build_id}" in rebuilt:
+        block = ""
+    return f"{header}{stats}\n{block}{rebuilt}\n".replace("\n\n\n", "\n\n")
 
 
 def _http_github_api(
@@ -193,7 +299,14 @@ def sync_release(
         else f"{APP_NAME} {version}"
     ) or f"{APP_NAME} {version}"
     old_body = str(existing.get("body") or "") if existing else ""
-    updated_body = update_release_body_build_marker(old_body, build_id, note=note)
+    updated_body = render_release_notes(
+        old_body,
+        build_id=build_id,
+        version=version,
+        sha=sha,
+        branch=clean_branch,
+        note=note,
+    )
     target = clean_branch or sha
     payload = build_release_patch_payload(
         tag=tag,
@@ -220,6 +333,118 @@ def sync_release(
     return tag, rel_id
 
 
+def build_release_bundle(
+    root: Path,
+    *,
+    build_id: str,
+    version: str,
+    sha: str,
+    out_dir: Path,
+) -> Tuple[Path, Path]:
+    """Bygg release-paketet: `<app>-<build>.zip` + `RELEASE-MANIFEST.json`.
+
+    Paketet innehåller exakt det som uppdateraren får installera – inga
+    binärer, inga hemligheter och ingen användardata. Manifestet innehåller
+    SHA-256 per fil så att en halv nedladdning kan upptäckas före skrivning.
+    """
+    import hashlib
+    import zipfile
+
+    from core.release_manifest import (
+        MANIFEST_NAME,
+        build_manifest,
+        collect_release_files,
+        write_manifest,
+    )
+
+    root = Path(root)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest = build_manifest(
+        root, build_id=build_id, version=version, commit_sha=sha
+    )
+    manifest_path = write_manifest(out_dir / MANIFEST_NAME, manifest)
+
+    zip_path = out_dir / f"MailOffer-{build_id}.zip"
+    files = collect_release_files(root)
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in files:
+            archive.write(path, path.relative_to(root).as_posix())
+        archive.write(manifest_path, MANIFEST_NAME)
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    sidecar = out_dir / f"MailOffer-{build_id}.zip.sha256"
+    sidecar.write_text(f"{digest}  {zip_path.name}\n", encoding="utf-8")
+    return zip_path, manifest_path
+
+
+def upload_release_assets(
+    caller: ApiCaller,
+    repo: str,
+    release_id: int,
+    paths: list[Path],
+    *,
+    token: str = "",
+) -> list[str]:
+    """Ladda upp (eller ersätt) release-tillgångar. Returnerar namnen."""
+    uploaded: list[str] = []
+    existing_assets = caller("GET", f"repos/{repo}/releases/{release_id}/assets?per_page=100", None)
+    by_name = {
+        str(asset.get("name")): int(asset.get("id"))
+        for asset in (existing_assets or [])
+        if isinstance(asset, dict) and asset.get("name") and asset.get("id")
+    }
+    for path in paths:
+        path = Path(path)
+        if not path.is_file():
+            continue
+        if path.name in by_name:
+            caller("DELETE", f"repos/{repo}/releases/assets/{by_name[path.name]}", None)
+        if token:
+            _upload_asset_http(token, repo, release_id, path)
+        else:
+            _upload_asset_gh(repo, release_id, path)
+        uploaded.append(path.name)
+    return uploaded
+
+
+def _upload_asset_http(token: str, repo: str, release_id: int, path: Path) -> None:
+    import urllib.parse
+
+    name = urllib.parse.quote(path.name, safe="")
+    url = f"https://uploads.github.com/repos/{repo}/releases/{release_id}/assets?name={name}"
+    data = Path(path).read_bytes()
+    req = urllib.request.Request(url=url, data=data, method="POST")
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Content-Type", "application/octet-stream")
+    req.add_header("User-Agent", "MailOffer-ReleaseSync/1.0")
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        resp.read()
+
+
+def _upload_asset_gh(repo: str, release_id: int, path: Path) -> None:
+    proc = subprocess.run(
+        [
+            "gh",
+            "api",
+            "-X",
+            "POST",
+            f"repos/{repo}/releases/{release_id}/assets?name={Path(path).name}",
+            "--input",
+            str(path),
+            "-H",
+            "Content-Type: application/octet-stream",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Uppladdning av {Path(path).name} misslyckades: {proc.stderr.strip()[:300]}"
+        )
+
+
 def _detect_git_head_and_branch() -> Tuple[str, str]:
     sha = (os.environ.get("GITHUB_SHA") or "").strip()
     if not sha:
@@ -240,19 +465,72 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--sha", default="")
     parser.add_argument("--branch", default="")
     parser.add_argument("--note", default="")
+    parser.add_argument(
+        "--skip-checks",
+        action="store_true",
+        help="Hoppa över kvalitetsgrindarna (används bara vid felsökning).",
+    )
+    parser.add_argument(
+        "--no-assets",
+        action="store_true",
+        help="Publicera utan zip/manifest (bara tagg + notes).",
+    )
     args = parser.parse_args(argv)
 
     det_sha, det_branch = _detect_git_head_and_branch()
     sha = args.sha or det_sha
     branch = args.branch or det_branch
+
+    # 1. Grindar: en trasig release får aldrig publiceras.
+    if not args.skip_checks:
+        check = verify_release_ready(
+            ROOT, expected_build_id=BUILD_ID, note=args.note
+        )
+        print(check.summary())
+        for warning in check.warnings:
+            print(f"VARNING: {warning}")
+        if not check.ok:
+            for error in check.errors:
+                print(f"FEL: {error}")
+            return 2
+
+    # 2. Tagg + release-notes (rensade, utan dubbletter).
     tag, rel_id = sync_release(
         repo=args.repo,
         commit_sha=sha,
         branch=branch,
         note=args.note,
     )
+
+    # 3. Paket + manifest som release-tillgångar, så även uppdateraren kan
+    #    ladda ner exakt samma filer som granskades här.
+    uploaded: list[str] = []
+    if not args.no_assets:
+        try:
+            import tempfile
+
+            with tempfile.TemporaryDirectory(prefix="mailoffer-release-") as tmp:
+                zip_path, manifest_path = build_release_bundle(
+                    ROOT,
+                    build_id=BUILD_ID,
+                    version=__version__,
+                    sha=sha,
+                    out_dir=Path(tmp),
+                )
+                token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+                uploaded = upload_release_assets(
+                    make_default_api_caller(),
+                    args.repo,
+                    rel_id,
+                    [zip_path, manifest_path],
+                    token=token,
+                )
+        except Exception as exc:  # taggen är redan flyttad – rapportera tydligt
+            print(f"VARNING: kunde inte ladda upp release-paketet: {exc}")
+
     print(
-        f"Synkade GitHub Release {tag} (id={rel_id}, make_latest=true) -> {sha[:12]} ({branch}), BUILD_ID={BUILD_ID}"
+        f"Synkade GitHub Release {tag} (id={rel_id}, make_latest=true) -> {sha[:12]} ({branch}), "
+        f"BUILD_ID={BUILD_ID}, assets={uploaded or 'inga'}"
     )
     return 0
 

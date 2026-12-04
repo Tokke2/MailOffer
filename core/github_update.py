@@ -1117,11 +1117,43 @@ def find_app_root(extract_dir: Path) -> Path:
 
 
 def extract_update_zip(zip_path: Path, dest_dir: Path) -> Path:
-    """Packa upp + returnera app-roten i det uppackade trädet."""
+    """Packa upp + returnera app-roten i det uppackade trädet.
+
+    (v5.7) Om paketet innehåller ``RELEASE-MANIFEST.json`` verifieras
+    varje fils SHA-256 innan uppackningen godkänns. En halv, avbruten
+    eller manipulerad nedladdning stoppas alltså innan något skrivs in i
+    installationen – det är skillnaden mellan "gick att ladda ner" och
+    "är exakt det som publicerades".
+    """
+    from core.release_manifest import (
+        MANIFEST_NAME,
+        read_manifest,
+        verify_tree_against_manifest,
+    )
+
     dest = Path(dest_dir)
     dest.mkdir(parents=True, exist_ok=True)
     _safe_extract(Path(zip_path), dest)
-    return find_app_root(dest)
+    root = find_app_root(dest)
+    manifest_path = root / MANIFEST_NAME
+    if manifest_path.is_file():
+        manifest = read_manifest(manifest_path)
+        if manifest is None:
+            raise ValueError("Release-manifestet är trasigt eller har fel version.")
+        missing, mismatched, extra = verify_tree_against_manifest(root, manifest)
+        if missing or mismatched:
+            details = ", ".join((missing + mismatched)[:5])
+            raise ValueError(
+                "Release-paketet stämmer inte med sitt manifest "
+                f"({len(missing)} saknade, {len(mismatched)} avvikande): {details}"
+            )
+        # Filer utanför manifestet får inte smyga in i installationen.
+        for rel in extra:
+            try:
+                (root / rel).unlink()
+            except OSError:
+                pass
+    return root
 
 
 def apply_github_update(

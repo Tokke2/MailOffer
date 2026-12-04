@@ -669,6 +669,24 @@ def main() -> None:
         except Exception:
             log.debug("Kunde inte sätta app-ikonen", exc_info=True)
 
+        # (v5.7) Självläkning – appen lagar sin egen miljö innan fönstret
+        # visas: kataloger, inställningsfil, loggar, uppdateringscache.
+        # Tyst, idempotent och kastar aldrig vidare fel.
+        try:
+            from core.self_heal import self_check
+
+            heal_report = self_check(
+                BASE_DIR,
+                defaults=dict(getattr(settings, "_data", {}) or {}),
+                log=lambda text: log.info(text),
+            )
+            if heal_report.repaired:
+                log.info("Självläkning: %s", "; ".join(heal_report.repaired))
+            if heal_report.problems:
+                log.warning("Självkontroll: %s", "; ".join(heal_report.problems))
+        except Exception:
+            log.debug("Självläkning hoppades över", exc_info=True)
+
         # (v4.9) Muskjulsskydd – mushjulet skrollar sidan, ändrar
         # aldrig fältvärden (dropdowns, spinnrutor, reglage, radfält)
         try:
