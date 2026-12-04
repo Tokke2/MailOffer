@@ -40,7 +40,7 @@ Fixar mot v4.3:
    _on_preview, _on_cancel, _build_smtp_tab, _build_send_tab,
    _build_ui_tab_widget, _build_adv_tab, _mark_clear_recent,
    _run_test, _collect_values, _save_and_close,
-   smtp.gmail.com, arkiv@firma.se, chef@firma.se, <b>, >,
+   smtp.gmail.com, arkiv@example.se, chef@example.se, <b>, >,
    "Bekräfta & skicka", "[ErrorDialog.info]")
 - ✅ ProgressDialog.update() gjord robust
     * QWidget.update() är en riktig Qt-metod som kan anropas utan
@@ -815,7 +815,7 @@ class SettingsDialog(QDialog):
         self._default_to = QPlainTextEdit()
         self._default_to.setMaximumHeight(76)
         self._default_to.setPlaceholderText(
-            "kund@firma.se, partner@firma.se"
+            "kund@example.se, partner@example.se"
         )
         default_to_val = self._values.get("default_to", [])
         if isinstance(default_to_val, list):
@@ -838,7 +838,7 @@ class SettingsDialog(QDialog):
         self._default_bcc = QPlainTextEdit()
         self._default_bcc.setMaximumHeight(76)
         self._default_bcc.setPlaceholderText(
-            "arkiv@firma.se, chef@firma.se"
+            "arkiv@example.se, chef@example.se"
         )
         default_bcc = self._values.get("default_bcc", [])
         if isinstance(default_bcc, list):
@@ -1046,19 +1046,19 @@ _DNS_RECORDS_TO_COPY = """\
 Skapa inte flera SPF-poster. Ersätt inte befintliga poster utan granskning.
 DMARC-rapportadressen måste finnas och tillhöra er.
 
-1) SPF (TXT-post på din domän, t.ex. bilrutan.se):
+1) SPF (TXT-post på din domän, t.ex. example.se):
 v=spf1 include:_spf.websupport.se ~all
 
 2) DKIM: aktivera i WebSupports kontrollpanel och lägg till den
-TXT-post de visar (t.ex. default._domainkey.bilrutan.se).
+TXT-post de visar (t.ex. default._domainkey.example.se).
 
-3) DMARC (TXT-post på _dmarc.din-domän.se, t.ex. _dmarc.bilrutan.se):
+3) DMARC (TXT-post på _dmarc.din-domän.se, t.ex. _dmarc.example.se):
 v=DMARC1; p=none; rua=mailto:dmarc@din-domän.se
 
 SMTP-inställningar (WebSupport):
 Server: smtp.websupport.se
 Port: 587 (STARTTLS) eller 465 (SSL)
-Användarnamn: hela e-postadressen (t.ex. rl@bilrutan.se)
+Användarnamn: hela e-postadressen (t.ex. namn@example.se)
 """
 
 
@@ -1185,7 +1185,7 @@ class DeliverabilityGuideDialog(QDialog):
 </ol>
 
 <h2 style="color:{accent};">1️⃣ SPF – vilka servrar får skicka för er domän</h2>
-<p>Lägg till en TXT-post på er domän (t.ex. <code>bilrutan.se</code>):</p>
+<p>Lägg till en TXT-post på er domän (t.ex. <code>example.se</code>):</p>
 <pre style="background:#1E1E2E; color:{success}; padding:8px; border-radius:6px;">v=spf1 include:_spf.websupport.se ~all</pre>
 <p style="color:{sub};">Detta är ett exempel, inte en verifierad post för er domän.
 Hämta exakta värden i WebSupports kontrollpanel. Ha endast en SPF-post
@@ -1194,11 +1194,11 @@ och inkludera alla legitima avsändare.</p>
 <h2 style="color:{accent};">2️⃣ DKIM – digital signatur på varje mail</h2>
 <p>Aktivera DKIM i WebSupports kontrollpanel (E-post → DKIM) och lägg till
 den TXT-post de visar, t.ex.:</p>
-<pre style="background:#1E1E2E; color:{success}; padding:8px; border-radius:6px;">default._domainkey.bilrutan.se  →  TXT: k=rsa; p=MIGfMA0... (från kontrollpanelen)</pre>
+<pre style="background:#1E1E2E; color:{success}; padding:8px; border-radius:6px;">default._domainkey.example.se  →  TXT: k=rsa; p=MIGfMA0... (från kontrollpanelen)</pre>
 
 <h2 style="color:{accent};">3️⃣ DMARC – vad servern ska göra med misstänkta mail</h2>
-<p>Lägg till TXT-post på <code>_dmarc.bilrutan.se</code>:</p>
-<pre style="background:#1E1E2E; color:{success}; padding:8px; border-radius:6px;">v=DMARC1; p=none; rua=mailto:dmarc@bilrutan.se</pre>
+<p>Lägg till TXT-post på <code>_dmarc.example.se</code>:</p>
+<pre style="background:#1E1E2E; color:{success}; padding:8px; border-radius:6px;">v=DMARC1; p=none; rua=mailto:dmarc@example.se</pre>
 <p>Rapportadressen ovan är ett exempel och måste bytas till en adress ni äger.
 Ingen inställning garanterar att mejl aldrig hamnar i skräppost.</p>
 <p>Börja med <code>p=none</code> (bara rapportering), kontrollera att
@@ -1208,7 +1208,7 @@ mail-tester.com ger grönt, och skärp sedan till <code>p=quarantine</code>.</p>
 <table style="border-collapse:collapse;">
 <tr><td style="padding:2px 10px 2px 0; color:{sub};">Server:</td><td><b>smtp.websupport.se</b></td></tr>
 <tr><td style="padding:2px 10px 2px 0; color:{sub};">Port:</td><td><b>587</b> (STARTTLS) eller <b>465</b> (SSL)</td></tr>
-<tr><td style="padding:2px 10px 2px 0; color:{sub};">Användarnamn:</td><td>hela e-postadressen, t.ex. <b>rl@bilrutan.se</b></td></tr>
+<tr><td style="padding:2px 10px 2px 0; color:{sub};">Användarnamn:</td><td>hela e-postadressen, t.ex. <b>namn@example.se</b></td></tr>
 </table>
 
 <h2 style="color:{accent};">5️⃣ Innehåll – minska SPAM-signaler</h2>

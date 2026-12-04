@@ -464,7 +464,7 @@ def _wrap_svg(
 def generate_all() -> None:
     desc_std = (
         "Redigerbart vektororiginal med namngivna lager och rena konturbanor (utan typsnittsberoende eller rasterbilder). "
-        "© 2026 Rickard Längkvist."
+        "E-postofferten."
     )
 
     # 1. Square App Icon SVG (512x512, 128x128 mm)

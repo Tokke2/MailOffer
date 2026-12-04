@@ -1,70 +1,33 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Skyddade sökvägar vid uppdatering från GitHub.
+"""Skyddade sökvägar vid uppdatering.
 
-JSON och inställningar ska ALDRIG skrivas över, raderas eller
-ersättas av en uppdatering.
+Inställningar, kontakter, mallar, historik och loggar är **användarens**
+data. En uppdatering får aldrig skriva över, radera eller flytta dem.
+
+Den faktiska bedömningen bor i :mod:`core.user_data_guard` (en enda
+sanning för uppdateraren, gränssnittet och testerna). Modulen här finns
+kvar som tunt gränssnitt eftersom resten av appen redan importerar den.
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Iterable
 
-# Relativa mappar/filer under projektroten som uppdatering FÅR INTE röra
-# "Mallar" (v5.4): användarens egna mallar – inkl. wizard-skapade – är
-# användardata och får aldrig skrivas över av en GitHub-release.
-# Nackdel: nya exempelmallar i en release når inte befintliga
-# installationer automatiskt (medvetet val – dataskydd går först).
-PROTECTED_DIRS = (
-    "adresslistor",
-    ".data",
-    "logs",
-    "Mallar",
-)
-PROTECTED_NAMES = (
-    "email_settings.json",
-    "sent_history.json",
-    "contacts.json",
-)
-PROTECTED_SUFFIXES = (
-    ".json",
-    ".json.bak",
+from core.user_data_guard import (
+    USER_DIRS as PROTECTED_DIRS,
+    USER_FILE_NAMES as PROTECTED_NAMES,
+    USER_SUFFIXES as PROTECTED_SUFFIXES,
+    is_user_data,
 )
 
-# Undantag: källkods-JSON som FÅR uppdateras med appen
-CODE_JSON_OK = {
-    "thunderbird/manifest.json",
-}
-
-
-def _norm(path: Path) -> str:
-    return str(path).replace("\\", "/").lstrip("./").lower()
+# Bakåtkompatibelt namn.
+CODE_JSON_OK = {"thunderbird/manifest.json", "thunderbird/protocol.json"}
 
 
 def is_protected(path: Path, base_dir: Path) -> bool:
     """True om sökvägen är användardata och inte får röras vid uppdatering."""
-    try:
-        rel = Path(path).resolve().relative_to(Path(base_dir).resolve())
-    except Exception:
-        name = Path(path).name.lower()
-        if name in {n.lower() for n in PROTECTED_NAMES}:
-            return True
-        if Path(path).suffix.lower() in {".json", ".bak"} and name.endswith(".json"):
-            return True
-        return False
-    rel_s = _norm(rel)
-    if rel_s in CODE_JSON_OK:
-        return False
-    parts = rel.parts
-    if parts and parts[0].lower() in {d.lower() for d in PROTECTED_DIRS}:
-        return True
-    if rel.name.lower() in {n.lower() for n in PROTECTED_NAMES}:
-        return True
-    if rel.suffix.lower() == ".json":
-        return True
-    if rel.name.lower().endswith(".json.bak"):
-        return True
-    return False
+    return is_user_data(path, base_dir)
 
 
 def protected_roots(base_dir: Path) -> Iterable[Path]:
@@ -76,6 +39,7 @@ def protected_roots(base_dir: Path) -> Iterable[Path]:
 __all__ = [
     "PROTECTED_DIRS",
     "PROTECTED_NAMES",
+    "PROTECTED_SUFFIXES",
     "is_protected",
     "protected_roots",
 ]

@@ -207,6 +207,40 @@ def check_optional_addons(report: SelfHealReport) -> None:
         report.problems.append("python-docx saknas (DOCX-mallar kan inte läsas)")
 
 
+EXAMPLE_TEMPLATE_NAME = "Exempel – Offertförfrågan Bilglas.txt"
+
+
+def ensure_example_template(
+    base_dir: Path,
+    report: SelfHealReport,
+    *,
+    template_root: Optional[Path] = None,
+) -> None:
+    """Se till att det alltid finns minst en mall att utgå från.
+
+    ``Mallar/`` är användardata och skrivs aldrig över. Är mappen helt tom
+    (t.ex. efter en manuell rensning) återskapas den inbyggda exempelmallen,
+    så fliken Mallar aldrig står tom.
+    """
+    target_dir = Path(template_root) if template_root else Path(base_dir) / "Mallar"
+    try:
+        if target_dir.is_dir() and any(target_dir.glob("*.txt")):
+            return
+    except OSError:
+        return
+    source = Path(__file__).resolve().parents[1] / "Mallar" / EXAMPLE_TEMPLATE_NAME
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / EXAMPLE_TEMPLATE_NAME
+        if target.exists():
+            return
+        if source.is_file():
+            target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+            report.repaired.append(f"återskapade exempelmallen {EXAMPLE_TEMPLATE_NAME}")
+    except Exception as exc:  # pragma: no cover - filsystemet strular
+        report.problems.append(f"exempelmall: {exc}")
+
+
 def self_check(
     base_dir: Path,
     *,
@@ -219,6 +253,7 @@ def self_check(
         ("kataloger", lambda: ensure_directories(base_dir, report)),
         ("skrivrättigheter", lambda: ensure_writable(base_dir, report)),
         ("inställningar", lambda: ensure_settings_file(base_dir, report, defaults=defaults)),
+        ("exempelmall", lambda: ensure_example_template(base_dir, report)),
         ("loggfiler", lambda: ensure_log_files(base_dir, report)),
         ("uppdateringscache", lambda: clean_update_cache(base_dir, report)),
         ("tillägg", lambda: check_optional_addons(report)),

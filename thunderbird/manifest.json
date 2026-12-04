@@ -3,7 +3,7 @@
   "name": "MailOffer – kontakter och bildbilagor",
   "version": "1.0.0",
   "description": "Importera kontakter och bildbilagor från markerade mejl till MailOffer.",
-  "author": "Rickard Längkvist",
+  "author": "E-postofferten",
   "background": {
     "scripts": [
       "background.js"

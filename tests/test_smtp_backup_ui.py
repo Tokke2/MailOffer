@@ -52,7 +52,7 @@ class TestSmtpBackupUi(unittest.TestCase):
             "auto_update_check": False,
             "language": "sv",
             "close_to_tray": False,
-            "sender_email": "anna@gmail.com",
+            "sender_email": "anna@example.se",
             "smtp_server": "",
         }
         values.update(overrides)
@@ -75,7 +75,7 @@ class TestSmtpBackupUi(unittest.TestCase):
         self.assertEqual(win._settings_widgets["smtp_port"].text(), "587")
         self.assertFalse(win._settings_widgets["use_ssl"].isChecked())
         self.assertEqual(
-            win._settings_widgets["username"].text(), "anna@gmail.com"
+            win._settings_widgets["username"].text(), "anna@example.se"
         )
         self.assertTrue(win._smtp_provider_help.text())
         self.assertFalse(win._btn_app_password.isHidden())
@@ -83,7 +83,7 @@ class TestSmtpBackupUi(unittest.TestCase):
     def test_autodetect_from_sender_email(self):
         win, _settings, _base = self._make_window()
         win._settings_widgets["smtp_server"].setText("")
-        win._settings_widgets["sender_email"].setText("anna@icloud.com")
+        win._settings_widgets["sender_email"].setText("anna@example.se")
         win._autodetect_smtp_provider()
         QApplication.processEvents()
         self.assertEqual(win._smtp_provider_combo.currentData(), "icloud")
@@ -94,14 +94,14 @@ class TestSmtpBackupUi(unittest.TestCase):
     def test_autodetect_falls_back_to_generic_webhotel(self):
         win, _settings, _base = self._make_window()
         win._settings_widgets["smtp_server"].setText("")
-        win._settings_widgets["sender_email"].setText("info@bilglas.se")
+        win._settings_widgets["sender_email"].setText("info@example.se")
         win._autodetect_smtp_provider()
         QApplication.processEvents()
         self.assertEqual(
             win._smtp_provider_combo.currentData(), "webhotel_generic"
         )
         self.assertEqual(
-            win._settings_widgets["smtp_server"].text(), "mail.bilglas.se"
+            win._settings_widgets["smtp_server"].text(), "mail.example.se"
         )
         self.assertTrue(win._settings_widgets["use_ssl"].isChecked())
 
@@ -114,7 +114,7 @@ class TestSmtpBackupUi(unittest.TestCase):
 
     def test_websupport_preset_preserves_node_server(self):
         win, _settings, _base = self._make_window(
-            sender_email="info@bilglas.se",
+            sender_email="info@example.se",
             smtp_server="smtp.m101.websupport.se",
         )
         combo = win._smtp_provider_combo

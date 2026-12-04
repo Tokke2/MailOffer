@@ -31,7 +31,7 @@ class DonationLockTests(unittest.TestCase):
     def test_usage_license_is_explicit_not_an_open_source_grant(self):
         text = (Path(__file__).resolve().parents[1] / 'LICENSE').read_text(encoding='utf-8')
         self.assertIn('privata och kommersiella', text)
-        self.assertIn('Rickard Längkvist', text)
+        self.assertIn('E-postofferten', text)
         self.assertIn('inte en standardlicens för öppen källkod', text)
 
     @unittest.skipUnless(QT, 'Qt unavailable')

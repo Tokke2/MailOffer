@@ -23,15 +23,15 @@ class CleanReleaseNotesTests(unittest.TestCase):
             branch="arena/447b9635-mailoffer",
             note="Glastyp scrollar inte längre med mushjulet.",
         )
-        # Den gamla noten var 62 000 tecken; den nya ska vara några kilobyte.
-        self.assertLess(len(text), 15000)
+        # Den gamla noten var 62 000 tecken; den nya ska vara ett par kilobyte.
+        self.assertLess(len(text), 4000)
         self.assertEqual(text.count("<!-- build:"), 1)
         self.assertIn("<!-- build: 2026102376 -->", text)
-        self.assertEqual(text.count("# 📧"), 1)
+        self.assertEqual(text.count("# E-postofferten"), 1)
         self.assertIn("## BUILD2026102376", text)
         self.assertIn("Glastyp scrollar inte längre", text)
         self.assertIn("## ✨ Funktioner", text)
-        self.assertIn("Rickard Längkvist", text)
+        self.assertIn("## Licens", text)
 
     def test_notes_are_idempotent(self) -> None:
         first = render_clean_notes(build_id="2026102376", sha="b" * 40, note="Samma.")
@@ -43,12 +43,23 @@ class CleanReleaseNotesTests(unittest.TestCase):
         again = render_clean_notes(build_id="2026102378", sha="d" * 40, note="Bygg B.")
         self.assertLess(abs(len(small) - len(again)), 500)
 
+    def test_release_page_has_no_personal_data(self) -> None:
+        text = render_clean_notes(
+            build_id="2026102383", sha="e" * 40, note="Kort not utan personuppgifter."
+        )
+        # Inga betalnings-/personuppgifter på release-sidan (Swish, PayPal,
+        # Ko-fi och e-postadresser hör till appen, inte till release-noten).
+        lowered = text.lower()
+        for forbidden in ("0721817177", "rickard3dprint", "ko-fi.com", "paypal", "swish"):
+            self.assertNotIn(forbidden, lowered)
+        self.assertNotRegex(text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
     def test_history_excludes_current_build_and_is_short(self) -> None:
         history = build_history(limit=5, skip_build="2026102376")
         self.assertLessEqual(len(history), 5)
         self.assertFalse(any("2026102376" in line for line in history))
         for line in history:
-            self.assertTrue(line.startswith("- **"))
+            self.assertTrue(line.startswith("- `"))
 
     def test_readme_sections_are_reused_verbatim(self) -> None:
         features, getting_started = readme_sections()

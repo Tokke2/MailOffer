@@ -1637,7 +1637,7 @@ i v6.1. Övriga 5 avvaktar.
 
 1. **Alltid-synlig mini-preview** – preview till höger i wizard
 2. **Steg-4 checklista** – bockar: mall, glastyp, modell, reg, mottagare, SMTP
-3. **SMTP-autofyll från e-post** – t.ex. @bilrutan.se → smtp.websupport.se / 587
+3. **SMTP-autofyll från e-post** – t.ex. @example.se → smtp.websupport.se / 587
 4. **To+Bcc-dubblettvarning** ← VALD KOMMANDE (§47.1)
 5. **"Senast mail" på kontakt** – kolumn i adressbok/kontakter
 6. **Ett klick: samma som förra** – fyll senaste lyckade utskicket
@@ -2370,7 +2370,7 @@ av hela filer när det väl byggs – minimala riktade diffar + 100 % test.
 
 ### 47.1 To+Bcc-dubblettvarning (Omgång 7 #4)
 Samma e-postadress i **både To och Bcc** ska synas tydligt före sändning:
-- Röd rad i `SendConfirmDialog` (t.ex. "⚠️ Dubblett To+Bcc: a@b.se")
+- Röd rad i `SendConfirmDialog` (t.ex. "⚠️ Dubblett To+Bcc: a@example.com")
 - Jämförelse case-insensitiv, trim
 - Skicka tillåts fortfarande (varning, inte block) om inte användaren
   senare ber om hård spärr
@@ -2525,7 +2525,7 @@ Användaren valde från redan-valda: tema-knapp (§34 #6) och tydligare
 
 
 ## V7.11 (APP 1.0.0)
-- Skapare/copyright: Rickard Längkvist i Om-dialog (SV/EN), README och
+- Skapare/copyright: projektnamnet i Om-dialog (SV/EN), README och
   Thunderbird-metadata/popup; central metadata i core/version.py.
 - Ingen licens vald eller ändrad. Appversion fortsatt 1.0.0, bygg 2026102305.
 

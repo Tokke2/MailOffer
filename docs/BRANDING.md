@@ -1,6 +1,6 @@
 # E-postofferten – grafiskt original & ikonsystem
 
-© 2026 Rickard Längkvist.
+E-postofferten.
 
 Skarp nordisk kuvert- och offertsymbol: djup kobaltsblå platta med isblå innerkant,
 vitt offertblad med specifikationsrader, öppet kuvert med exakt geometrisk fals

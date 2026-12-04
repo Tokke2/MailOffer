@@ -26,7 +26,7 @@ class ComposeImprovementTests(unittest.TestCase):
                 dict(email='c@example.com', name='Anna Andersson', company='Annan'),
                 dict(email='d@example.com', name='Anna Andersson', company='')]
         self.assertEqual(contact_duplicate_groups(rows), [rows[:2]])
-        self.assertEqual(contact_duplicate_groups([{'email': 'a@x.com'}, {'email': 'b@x.com'}]), [])
+        self.assertEqual(contact_duplicate_groups([{'email': 'a@example.com'}, {'email': 'b@example.com'}]), [])
 
     def test_merge_keeps_primary_address_language_and_unions_categories(self):
         primary = dict(email='a@example.com', name='Anna', company='A', language='en', categories=['X'])

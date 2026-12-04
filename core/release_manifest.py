@@ -89,7 +89,38 @@ def _sha256(path: Path) -> str:
 
 def _looks_like_code_json(rel: PurePosixPath) -> bool:
     """Några få JSON-filer är källkod (t.ex. Thunderbirds manifest)."""
-    return rel.as_posix().lower() in {"thunderbird/manifest.json"}
+    return rel.as_posix().lower() in {"thunderbird/manifest.json", "thunderbird/protocol.json"}
+
+
+# E-postadresser hör aldrig hemma i ett release-paket: en riktig kund- eller
+# leverantörsadress som råkar hamna i en testfil eller dokumentation ska
+# stoppa releasen innan den publiceras.
+EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+SAFE_EMAIL_DOMAINS = ("example.com", "example.se", "exempel.se", "example.org")
+SAFE_EMAIL_TLDS = (".invalid", ".test", ".example", ".local", ".localdomain")
+
+# Filer där en e-postadress är själva programlogiken (bryggan till
+# Thunderbird använder ett lokalt ID, inte en riktig adress).
+EMAIL_SCAN_ALLOWED = frozenset(
+    {
+        "thunderbird/manifest.json",
+        "thunderbird/protocol.json",
+        "core/tb_bridge.py",
+        # Tredjepartslicens som återges ordagrant (Debian/fontprojektet).
+        "docs/branding-font-license.txt",
+    }
+)
+
+
+def is_safe_email(address: str) -> bool:
+    """True för dokumentationsadresser (example.com, *.test, *.invalid …)."""
+    text = str(address or "").strip().lower()
+    if "@" not in text:
+        return True
+    domain = text.rsplit("@", 1)[1]
+    if domain in SAFE_EMAIL_DOMAINS:
+        return True
+    return domain.endswith(SAFE_EMAIL_TLDS)
 
 
 def is_release_member(rel: PurePosixPath) -> bool:
@@ -114,6 +145,44 @@ def is_release_member(rel: PurePosixPath) -> bool:
     if rel.suffix.lower() in USER_DATA_SUFFIXES and not _looks_like_code_json(rel):
         return False
     return True
+
+
+# Bara textfiler kan bära en e-postadress; binärer hoppas över.
+_TEXT_SUFFIXES = frozenset(
+    {".py", ".pyw", ".md", ".txt", ".json", ".yml", ".yaml", ".html", ".js", ".css", ".csv", ".tsv"}
+)
+
+
+def find_email_leaks(paths: Iterable[Path], root: Path) -> List[str]:
+    """Riktiga e-postadresser i repot.
+
+    Avsiktligt bredare än release-paketet: även filer som *inte* publiceras
+    (t.ex. ``docs/``-licenstexter) ska vara fria från riktiga adresser, så
+    att inget kan läcka ut av misstag vid en framtida ändring.
+    """
+    root = Path(root)
+    hits: List[str] = []
+    for path in paths:
+        path = Path(path)
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            continue
+        if rel.as_posix().lower() in EMAIL_SCAN_ALLOWED:
+            continue
+        if rel.suffix.lower() not in _TEXT_SUFFIXES:
+            continue
+        try:
+            if path.stat().st_size > 2 * 1024 * 1024:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for match in EMAIL_PATTERN.findall(text):
+            if not is_safe_email(match):
+                hits.append(f"{rel.as_posix()} ({match})")
+                break
+    return sorted(set(hits))
 
 
 def find_forbidden(paths: Iterable[Path], root: Path) -> List[str]:

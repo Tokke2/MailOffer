@@ -1116,6 +1116,40 @@ def find_app_root(extract_dir: Path) -> Path:
     )
 
 
+def _drop_user_data_from_staging(root: Path, staging_root: Path) -> None:
+    """Ta bort användardata som smugits in i uppdateringspaketet.
+
+    Ett release-paket ska bara innehålla programkod. Om ett paket ändå
+    innehåller ``.data/``, ``Mallar/``, ``adresslistor/``, ``logs/`` eller
+    JSON-filer tas de bort i den *tillfälliga* uppackningen, så de aldrig
+    ens finns med när filerna kopieras in i installationen.
+    """
+    from core.user_data_guard import is_user_data
+
+    try:
+        # Relativt app-roten (inte paketets omslagskatalog), så att
+        # thunderbird/manifest.json känns igen som kod och inte som data.
+        stale = sorted(
+            path for path in Path(root).rglob("*")
+            if path.is_file() and is_user_data(path, root)
+        )
+    except OSError:
+        return
+    for path in stale:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    # Tomma kataloger efter städningen (t.ex. en inbäddad Mallar/) tas bort.
+    for path in sorted(Path(root).rglob("*"), key=lambda p: len(p.parts), reverse=True):
+        if path.is_dir():
+            try:
+                if not any(path.iterdir()):
+                    path.rmdir()
+            except OSError:
+                pass
+
+
 def extract_update_zip(zip_path: Path, dest_dir: Path) -> Path:
     """Packa upp + returnera app-roten i det uppackade trädet.
 
@@ -1135,6 +1169,7 @@ def extract_update_zip(zip_path: Path, dest_dir: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     _safe_extract(Path(zip_path), dest)
     root = find_app_root(dest)
+    _drop_user_data_from_staging(root, dest)
     manifest_path = root / MANIFEST_NAME
     if manifest_path.is_file():
         manifest = read_manifest(manifest_path)

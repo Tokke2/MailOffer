@@ -174,7 +174,7 @@ class DonateDialog(QDialog):
         hero_layout.addWidget(heading)
         hero_layout.addWidget(_centered(QLabel('Har E-postofferten sparat tid i din vardag?\nDitt stöd hjälper till med fortsatt utveckling, felsökning och underhåll.\nAppen är gratis att använda privat och kommersiellt. Donationer är helt frivilliga – inga funktioner eller förmåner kräver betalning.\nTack för att du hjälper projektet vidare!')))
         layout.addWidget(hero)
-        layout.addWidget(_centered(QLabel('🔒 Fasta mottagare · Rickard Längkvist\nVälj Swish, Ko-fi eller PayPal. Granska och bekräfta alltid betalningen hos betaltjänsten.')))
+        layout.addWidget(_centered(QLabel('🔒 Fasta mottagare · E-postofferten\nVälj Swish, Ko-fi eller PayPal. Granska och bekräfta alltid betalningen hos betaltjänsten.')))
         amounts = QGroupBox('Valfritt belopp – inga nivåer eller krav')
         amount_layout = QVBoxLayout(amounts)
         from ui.responsive import WrapLayout
@@ -239,7 +239,7 @@ class DonateDialog(QDialog):
             body_label.setWordWrap(True)
             thanks_layout.addWidget(body_label)
         layout.addWidget(thanks)
-        footer = _centered(QLabel('© 2026 Rickard Längkvist • Kostnadsfri privat och kommersiell användning'))
+        footer = _centered(QLabel('Kostnadsfri privat och kommersiell användning'))
         footer.setProperty("cssClass", "muted")
         layout.addWidget(footer)
 

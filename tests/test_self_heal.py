@@ -159,5 +159,30 @@ class SelfHealTests(unittest.TestCase):
         self.assertIn("lagade 1", report.summary())
 
 
+class ExampleTemplateTests(unittest.TestCase):
+    """Mallmappen ska aldrig stå tom – men aldrig heller skrivas över."""
+
+    def test_missing_example_template_is_recreated(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            report = self_check(base)
+            target = base / "Mallar" / "Exempel – Offertförfrågan Bilglas.txt"
+            self.assertTrue(target.is_file())
+            self.assertTrue(any("exempelmall" in item for item in report.repaired))
+
+    def test_existing_user_templates_are_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "Mallar").mkdir()
+            mine = base / "Mallar" / "Min egen mall.txt"
+            mine.write_text("Egen text ::modell::", encoding="utf-8")
+            report = self_check(base)
+            self.assertEqual(mine.read_text(encoding="utf-8"), "Egen text ::modell::")
+            self.assertFalse(
+                any("exempelmall" in item for item in report.repaired),
+                "en befintlig mall ska räcka",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -224,3 +224,7 @@ __marimo__/
 
 # Lokalt apptillstånd (uppdateringscache, säkerhetskopior, utkast, historik)
 /.data/
+
+# Användardata ska aldrig hamna i git (adressboken är användarens)
+/adresslistor/
+*.mailoffer-restore

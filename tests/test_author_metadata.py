@@ -14,7 +14,10 @@ class AuthorMetadataTests(unittest.TestCase):
         self.assertEqual(AUTHOR, 'Rickard Längkvist')
         self.assertEqual(COPYRIGHT, '© 2026 Rickard Längkvist')
         self.assertEqual(__version__, '1.0.0')
-        self.assertIn(COPYRIGHT, (ROOT / 'README.md').read_text())
+        # Release-sidan och README är avsiktligt fria från personuppgifter;
+        # copyright finns i LICENSE, i koden (core/version.py) och i
+        # donationsdialogen – aldrig på den publika release-sidan.
+        self.assertNotIn('Rickard', (ROOT / 'README.md').read_text(encoding='utf-8'))
 
     def test_about_both_languages(self):
         previous = get_language()
@@ -22,12 +25,15 @@ class AuthorMetadataTests(unittest.TestCase):
             for language in ('sv', 'en'):
                 set_language(language)
                 text = tr('about.text', version=__version__, repo_url='https://github.com/Tokke2/MailOffer')
-                self.assertIn(AUTHOR, text)
-                self.assertIn(COPYRIGHT, text)
+                self.assertIn('E-postofferten', text)
+                self.assertNotIn(AUTHOR, text)
         finally:
             set_language(previous)
 
-    def test_packaged_extension_author(self):
+    def test_packaged_extension_has_no_personal_data(self):
         with ZipFile(ROOT / 'thunderbird' / 'MailOffer.xpi') as archive:
-            self.assertEqual(json.loads(archive.read('manifest.json'))['author'], AUTHOR)
-            self.assertIn(COPYRIGHT, archive.read('popup.html').decode())
+            manifest = json.loads(archive.read('manifest.json'))
+            self.assertEqual(manifest['author'], 'E-postofferten')
+            popup = archive.read('popup.html').decode()
+            self.assertNotIn('Rickard', popup)
+            self.assertNotIn('Längkvist', popup)

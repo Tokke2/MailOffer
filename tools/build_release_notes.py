@@ -2,16 +2,16 @@
 # -*- coding: utf-8 -*-
 """Bygg release-noten från repot och git-historiken – inte från förra noten.
 
-Tidigare växte release-sidan till 60 000+ tecken av daterade
-"Uppdaterade filer – <datum>"-block och dubbletter. Här genereras i stället
-en kort, sann och idempotent not varje gång:
+Release-sidan ska vara kort och läsbar: build, vad som ändrats, hur man
+kommer igång och de senaste byggena. Ingen gammal text återanvänds, inga
+daterade "Uppdaterade filer"-block och inga personuppgifter.
 
-1. Aktuell build + commit.
-2. Dagens ändringar (`--note` eller senaste BUILD-commitens ämne).
+1. Aktuell build.
+2. Dagens ändring (`--note`, commit-textens `Not:`-rad eller ämnet).
 3. Funktioner (ordagrant från `README.md`).
 4. Kom igång.
-5. Tidigare bygg (från `git log`, en rad per build).
-6. Skapare och copyright.
+5. Tidigare bygg (kort lista från `git log`).
+6. Licens.
 
 Samma bygg-ID ger alltid exakt samma text, så noten kan uppdateras hur
 många gånger som helst utan att växa.
@@ -53,7 +53,7 @@ def readme_sections(root: Path = ROOT) -> tuple[str, str]:
     return _section(text, "## ✨ Funktioner"), _section(text, "## ▶️ Kom igång")
 
 
-def build_history(root: Path = ROOT, *, limit: int = 12, skip_build: str = "") -> List[str]:
+def build_history(root: Path = ROOT, *, limit: int = 5, skip_build: str = "") -> List[str]:
     """En rad per tidigare BUILD-commit, nyast först."""
     try:
         proc = subprocess.run(
@@ -78,7 +78,9 @@ def build_history(root: Path = ROOT, *, limit: int = 12, skip_build: str = "") -
         if build in seen:
             continue
         seen.add(build)
-        lines.append(f"- **{build}** – {title}")
+        if len(title) > 90:
+            title = title[:87].rstrip() + "…"
+        lines.append(f"- `{build}` – {title}")
         if len(lines) >= limit:
             break
     return lines
@@ -149,7 +151,7 @@ def render_clean_notes(
     branch: str = "",
     note: str = "",
     root: Path = ROOT,
-    history_limit: int = 12,
+    history_limit: int = 5,
 ) -> str:
     """Full, ren och idempotent release-not."""
     features, getting_started = readme_sections(root)
@@ -157,22 +159,17 @@ def render_clean_notes(
     parts: List[str] = []
     parts.append(f"<!-- build: {build_id} -->")
     parts.append("")
-    parts.append(f"# 📧 {APP_NAME} {version}")
+    parts.append(f"# {APP_NAME} {version}")
     parts.append("")
-    parts.append(
-        f"**Aktuell build: `{build_id}`**"
-        + (f" · branch `{branch}`" if branch else "")
-        + (f" · commit `{str(sha)[:12]}`" if sha else "")
-    )
+    parts.append(f"**Build `{build_id}`**")
     parts.append("")
     try:
         from core.release_manifest import release_stats
 
         stats = release_stats(root)
         parts.append(
-            f"Paketet innehåller **{stats['count']} filer** "
-            f"({round(int(stats['bytes']) / 1e6, 1)} MB). Appens egen uppdaterare "
-            "verifierar SHA-256 mot releasens manifest innan något installeras."
+            f"{stats['count']} filer, {round(int(stats['bytes']) / 1e6, 1)} MB. "
+            "Verifieras med SHA-256 innan installation."
         )
     except Exception:
         pass
@@ -192,11 +189,8 @@ def render_clean_notes(
         parts.append("## Tidigare bygg")
         parts.extend(history)
         parts.append("")
-    parts.append("## Skapare och copyright")
-    parts.append(f"Skapad av {AUTHOR}.")
-    parts.append("")
-    parts.append(f"© 2026 {AUTHOR}.")
-    parts.append("")
+    parts.append("## Licens")
+    parts.append("© 2026 Rickard Längkvist. Se `LICENSE` i paketet.")
     text = "\n".join(parts)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip() + "\n"

@@ -72,7 +72,7 @@ class PlaceholderTranslationSafetyTests(unittest.TestCase):
         self.assertTrue(_should_skip_placeholder_translation("custom", "JKH649"))
         self.assertTrue(_should_skip_placeholder_translation("custom", "KE201251209"))
         self.assertTrue(_should_skip_placeholder_translation("custom", "2026-10-23"))
-        self.assertTrue(_should_skip_placeholder_translation("custom", "info@glas.se"))
+        self.assertTrue(_should_skip_placeholder_translation("custom", "info@example.se"))
         self.assertFalse(
             _should_skip_placeholder_translation(
                 "notering", "Stenskott i siktfältet behöver bytas"

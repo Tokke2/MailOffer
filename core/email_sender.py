@@ -872,13 +872,13 @@ def merge_recipients(
     Exempel::
 
         to, bcc = merge_recipients(
-            manual_to=["kund@firma.se"],
+            manual_to=["kund@example.se"],
             manual_bcc=[],
-            default_bcc=["arkiv@firma.se"],
-            own_email="min@firma.se",
+            default_bcc=["arkiv@example.se"],
+            own_email="min@example.se",
         )
-        # to  = ["min@firma.se", "kund@firma.se"]
-        # bcc = ["arkiv@firma.se"]
+        # to  = ["min@example.se", "kund@example.se"]
+        # bcc = ["arkiv@example.se"]
     """
     to_final: List[str] = []
 

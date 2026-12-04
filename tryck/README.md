@@ -1,5 +1,5 @@
 # E-postofferten – redigerbara tryckoriginal (vektor)
-© 2026 Rickard Längkvist.
+E-postofferten.
 
 Denna mapp ingår direkt i appens vanliga GitHub-release (Source code ZIP).
 Inget separat grafikpaket behöver laddas ned.

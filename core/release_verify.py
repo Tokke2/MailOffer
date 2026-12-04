@@ -158,6 +158,13 @@ def check_no_forbidden_files(root: Path, check: ReleaseCheck) -> None:
         )
     ]
     forbidden = find_forbidden(all_files + files, root)
+    from core.release_manifest import find_email_leaks
+
+    leaks = find_email_leaks(all_files, root)
+    if leaks:
+        check.fail(
+            "Riktiga e-postadresser får inte publiceras: " + ", ".join(leaks[:5])
+        )
     check.info["file_count"] = len(files)
     check.info["total_bytes"] = sum(p.stat().st_size for p in files)
     if forbidden:

@@ -756,9 +756,9 @@ class TestHardenedUpdateSafetyAndUX(unittest.TestCase):
             dest = Path(folder)
             (dest / 'Mallar').mkdir()
             (dest / 'Mallar' / 'offert.txt').write_text('Hej {{namn}}', encoding='utf-8')
-            (dest / 'contacts.json').write_text('[{"email":"a@b.se"}]', encoding='utf-8')
+            (dest / 'contacts.json').write_text('[{"email":"a@example.com"}]', encoding='utf-8')
             (dest / 'email_settings.json').write_text(
-                json.dumps({'smtp_user': 'me@b.se', 'smtp_password': 'TOP_SECRET_PASSWORD'}),
+                json.dumps({'smtp_user': 'me@example.com', 'smtp_password': 'TOP_SECRET_PASSWORD'}),
                 encoding='utf-8',
             )
 

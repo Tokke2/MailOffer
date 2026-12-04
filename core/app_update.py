@@ -31,6 +31,12 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from core.update_protect import is_protected
+from core.user_data_guard import (
+    capture_contents as _capture_user_data,
+    changed_paths,
+    restore_contents as _restore_user_data,
+    snapshot as _user_data_snapshot,
+)
 
 log = logging.getLogger(__name__)
 
@@ -414,6 +420,10 @@ def apply_update_from_dir(
     if on_progress:
         on_progress(f"Installerar {len(files_to_copy)} appfiler atomärt…")
 
+    # Facit före kopieringen: användardata ska vara bitvis identisk efteråt.
+    user_data_before = _user_data_snapshot(dest)
+    user_data_copy = _capture_user_data(dest)
+
     rollback_root = Path(tempfile.mkdtemp(prefix="mailoffer-rollback-"))
     overwritten: List[tuple[Path, Path]] = []
     created_files: List[Path] = []
@@ -466,6 +476,21 @@ def apply_update_from_dir(
             finally:
                 staged_tmp.unlink(missing_ok=True)
 
+        if not errors:
+            touched = changed_paths(user_data_before, _user_data_snapshot(dest))
+            if touched:
+                # Ska aldrig kunna hända (allt skyddat hoppas över), men om
+                # det gör det återställs hela uppdateringen i stället för att
+                # lämna halvskriven användardata.
+                errors.append(
+                    "Uppdateringen rörde användardata och återställdes: "
+                    + ", ".join(touched[:5])
+                )
+                log.error("Uppdatering ändrade användardata: %s", touched[:5])
+                for problem in _restore_user_data(dest, user_data_copy):
+                    log.error("Kunde inte återställa användardata – %s", problem)
+
+        touched: List[str] = []
         if errors:
             for child in reversed(created_files):
                 try:
@@ -494,7 +519,9 @@ def apply_update_from_dir(
                         dpath.rmdir()
                 except OSError:
                     pass
-            rolled_back = bool(overwritten or created_files)
+            # Dataintrånget kan ha skett utan att någon appfil skrevs över;
+            # räkna det ändå som en återställning.
+            rolled_back = bool(overwritten or created_files or touched)
             copied.clear()
     finally:
         shutil.rmtree(rollback_root, ignore_errors=True)
