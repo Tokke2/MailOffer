@@ -2262,7 +2262,15 @@ kunna lägga till en hel adressbok direkt, tex Bilruta (alla mottagare)."
 ---
 
 
-## 45. MUSHJULSSKYDD – MUSHJULET SKROLLAR SIDAN, ÄNDRAR ALDRIG FÄLTVÄRDEN (v5.7)
+## 45. MUSHJULSSKYDD – MUSHJULET SKROLLAR SIDAN, ÄNDRAR ALDRIG FÄLTVÄRDEN (v5.7, skärpt v3.1)
+
+**Skärpning (v3.1):** en rullgardinsmeny (t.ex. Glastyp) styrs **aldrig**
+av mushjulet – inte ens efter ett klick och inte ens med listan öppen.
+Tidigare kunde ett klick på fältet ge hjulet rätt i 1,2 s, vilket
+fortfarande gjorde att glastypen kunde bytas av misstag. Nu gäller:
+`_is_combo_control()` → skrollen går alltid till sidan, valet görs med
+klick i listan eller piltangenterna. Övriga värdefält (spinbox, slider,
+dial) behåller regeln "bara ett nyss gjort klick får styra värdet".
 
 Användaren bad om: "man ska kunna skrolla med mushjulet utan att några
 textfält ändras, endast musscroll över."
@@ -2317,6 +2325,10 @@ men kan välja via dropdown menyn."
    användaren kan alltid välja fritt i menyn.
 3. Värdet sparas i `settings.replacements_values` = {"ruta": "Vindruta"}
    → vid mallbyte förinställs glastypen på Vindruta automatiskt.
+   **Sedan v3.1 gäller standarden även direkt** när placeholder-fälten
+   byggs (`_rebuild_ph`): saknas ett sparat värde sätts
+   `PLACEHOLDER_DROPDOWNS["ruta"][0]` = "Vindruta" och sparas, så att
+   glastypen alltid är förvald – utan att användaren först skickar ett mejl.
 4. Övriga regler för rensningen är oförändrade (ordning v4.9,
    clear_form_after_send, mallval + malltext behålls).
 

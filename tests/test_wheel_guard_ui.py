@@ -79,6 +79,17 @@ class _StubDelta:
         return self._y
 
 
+class _StubPoint:
+    def toPoint(self):
+        return self
+
+    def x(self) -> int:
+        return 0
+
+    def y(self) -> int:
+        return 0
+
+
 class _StubWheelEvent:
     def __init__(self, dy: int = -120, dx: int = 0) -> None:
         self._angle = _StubDelta(dx, dy)
@@ -173,15 +184,48 @@ class WheelGuardPureLogicTests(unittest.TestCase):
                     scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX
                 )
 
-    def test_recent_click_lets_value_control_change_value(self) -> None:
-        """Ett klick på glastypen är ett medvetet val – då får hjulet styra."""
+    def test_clicked_combo_never_lets_the_wheel_change_value(self) -> None:
+        """Mushjulet får ALDRIG styra en rullgardinsmeny – inte ens efter klick.
+
+        Valet görs med klick i listan eller piltangenterna. Hjulet ska
+        alltid skrolla sidan, så att glastypen inte kan ändras av misstag.
+        """
+        guard = _WheelGuard()
+        for cls_name in ("ClickableComboBox", "QComboBox"):
+            with self.subTest(widget=cls_name):
+                scroll = DummyScrollArea(value=100, maximum=600)
+                combo = _typed_stub(cls_name, parent=scroll, focused=True)
+                guard._recent_inputs[id(combo)] = time.monotonic()
+                consumed = guard._handle_wheel(combo, _StubWheelEvent(dy=-120))
+                self.assertTrue(consumed, "rullmenyn ska aldrig äga skrollen")
+                self.assertEqual(scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX)
+
+    def test_open_combo_popup_also_hands_the_wheel_to_the_page(self) -> None:
+        """Även med listan öppen ska hjulet skrolla sidan, inte byta val."""
+        guard = _WheelGuard()
+        scroll = DummyScrollArea(value=100, maximum=600)
+        combo = _typed_stub("ClickableComboBox", parent=scroll, focused=False)
+        popup = type("Popup", (), {"isVisible": lambda self: True})()
+        combo.view = lambda: popup  # type: ignore[attr-defined]
+        consumed = guard._handle_wheel(combo, _StubWheelEvent(dy=-120))
+        self.assertTrue(consumed)
+        self.assertEqual(scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX)
+
+    def test_click_does_not_arm_value_control_for_combo(self) -> None:
+        """Ett klick får inte ladda hjul-behörighet för en rullgardinsmeny."""
         guard = _WheelGuard()
         scroll = DummyScrollArea(value=100, maximum=600)
         combo = _typed_stub("ClickableComboBox", parent=scroll, focused=True)
-        guard._recent_inputs[id(combo)] = time.monotonic()
-        consumed = guard._handle_wheel(combo, _StubWheelEvent(dy=-120))
-        self.assertFalse(consumed, "nyss klickad rullmeny ska äga skrollen")
-        self.assertEqual(scroll.verticalScrollBar().value(), 100)
+        event = type(
+            "ClickEvent",
+            (),
+            {
+                "button": lambda self: 1,
+                "globalPosition": lambda self: _StubPoint(),
+            },
+        )()
+        guard._handle_mouse_press(combo, event)
+        self.assertEqual(guard._recent_inputs, {}, "klick fick inte arma hjulet")
 
     def test_stale_click_no_longer_owns_the_wheel(self) -> None:
         guard = _WheelGuard()
@@ -213,7 +257,7 @@ class WheelGuardPureLogicTests(unittest.TestCase):
                     scroll.verticalScrollBar().value(), 100 + _WHEEL_STEP_PX
                 )
 
-    def test_clickable_combo_with_focused_inner_line_edit_or_open_popup_is_marked(self) -> None:
+    def test_clickable_combo_inner_line_edit_never_owns_the_wheel(self) -> None:
         guard = _WheelGuard()
         scroll = DummyScrollArea(value=50, maximum=400)
         combo = _typed_stub("ClickableComboBox", parent=scroll, focused=False)
@@ -227,19 +271,22 @@ class WheelGuardPureLogicTests(unittest.TestCase):
         self.assertTrue(guard._handle_wheel(inner_le, _StubWheelEvent(dy=-120)))
         self.assertEqual(scroll.verticalScrollBar().value(), 50 + _WHEEL_STEP_PX)
 
-        # Efter ett klick på fältet äger det skrollen (inget värde ändras av
-        # bara hjulet, och sidan står still).
+        # Även efter ett klick (och även om ett gammalt klick finns kvar i
+        # minnet) ska hjulet skrolla sidan – aldrig byta val i rullmenyn.
         guard._recent_inputs[id(guard._resolve_guarded_widget(inner_le))] = time.monotonic()
         before = scroll.verticalScrollBar().value()
-        self.assertFalse(guard._handle_wheel(inner_le, _StubWheelEvent(dy=-120)))
-        self.assertEqual(scroll.verticalScrollBar().value(), before)
+        self.assertTrue(guard._handle_wheel(inner_le, _StubWheelEvent(dy=-120)))
+        self.assertEqual(scroll.verticalScrollBar().value(), before + _WHEEL_STEP_PX)
         guard._recent_inputs.clear()
 
-        # Utan fokus men med öppen popup-lista → specifikt markerad
+        # Utan fokus men med öppen popup-lista → hjulet ska ÄNDÅ inte byta
+        # val i rullmenyn (v3.1): skrollen går till sidan.
         inner_le._focused = False
         popup = type("Popup", (), {"isVisible": lambda self: True})()
         combo.view = lambda: popup  # type: ignore[attr-defined]
-        self.assertFalse(guard._handle_wheel(combo, _StubWheelEvent(dy=-120)))
+        before = scroll.verticalScrollBar().value()
+        self.assertTrue(guard._handle_wheel(combo, _StubWheelEvent(dy=-120)))
+        self.assertEqual(scroll.verticalScrollBar().value(), before + _WHEEL_STEP_PX)
 
         # Stängd popup och inget fokus → ignoreras, skrollar sidan
         popup_closed = type("Popup", (), {"isVisible": lambda self: False})()
@@ -478,16 +525,17 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(plain_edit.hasFocus())
 
-            # Klicka på QComboBox → mushjulet får nu ändra val i rullmenyn
-            # (stäng en eventuell lista som klicket öppnade, så att hjulet
-            # testas mot fältet och inte mot popup-listan).
+            # Klicka på QComboBox → mushjulet får ALDRIG byta val (v3.1).
+            # Valet görs med klick i listan eller piltangenterna.
+            before_page = vbar.value()
             self._send_left_click(combo)
             combo.hidePopup()
             self.app.processEvents()
             self._send_wheel(combo, -120)
-            self.assertGreater(combo.currentIndex(), 0)
+            self.assertEqual(combo.currentIndex(), 0)
+            self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
 
-            # Klicka på passiv bakgrund → avmarkerar QComboBox, skroll ändrar ej längre val
+            # Klick på passiv bakgrund → valet står still, sidan skrollar
             chosen_idx = combo.currentIndex()
             self._send_left_click(heading)
             self.app.processEvents()
@@ -497,8 +545,7 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.assertEqual(combo.currentIndex(), chosen_idx)
             self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
 
-            # Fokus i inre lineEdit räcker INTE (v3.0) – bara klick gör fältet
-            # till användarens val.
+            # Fokus i inre lineEdit räcker INTE – hjulet ska skrolla sidan.
             clickable.setFocus()
             clickable.lineEdit().setFocus()
             self.app.processEvents()
@@ -509,13 +556,15 @@ class WheelGuardQtUiTests(unittest.TestCase):
             self.assertEqual(clickable.currentIndex(), 0)
             self.assertEqual(vbar.value(), before_page + _WHEEL_STEP_PX)
 
-            # Ett klick på fältet gör att hjulet får ändra valet (stäng
-            # listan som klicket öppnade så att hjulet testas mot fältet).
+            # Även efter ett klick på det inre textfältet ska hjulet skrolla
+            # sidan – rullmenyns val får bara ändras med klick/piltangenter.
+            before_page = vbar.value()
             self._send_left_click(clickable.lineEdit())
             clickable.hidePopup()
             self.app.processEvents()
             self._send_wheel(clickable, -120)
-            self.assertNotEqual(clickable.currentIndex(), 0)
+            self.assertEqual(clickable.currentIndex(), 0)
+            self.assertGreaterEqual(vbar.value(), before_page)
         finally:
             win.close()
 

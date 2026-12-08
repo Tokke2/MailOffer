@@ -3,21 +3,23 @@
 """
 ui/wheel_guard.py – Mushjulsskydd för EmailApp (PyQt6)
 
-Version: 2.0 – IGNORERA ALLA TEXTFÄLT OCH RULLMENYER VID SKROLLNING
-               OM DE EJ ÄR SPECIFIKT MARKERADE
+Version: 3.1 – MUSHJULET STYR ALDRIG EN RULLGARDINSMENY (GLASTYP)
+               OCH INTE HELLER OMARKERADE TEXTFÄLT
 
 Beteende:
-  - Alla rullmenyer (QComboBox, ClickableComboBox m.fl.), alla textfält
-    (QLineEdit, QTextEdit, QPlainTextEdit, QTextBrowser) samt övriga
-    värdekänsliga inmatningsfält (QSpinBox, QDoubleSpinBox, QDateEdit,
-    QTimeEdit, QDateTimeEdit, QSlider, QDial) ignoreras vid mushjulsskroll
-    så länge de INTE är specifikt markerade (har fokus eller öppen popup).
+  - Alla textfält (QLineEdit, QTextEdit, QPlainTextEdit, QTextBrowser) samt
+    övriga värdekänsliga inmatningsfält (QSpinBox, QDoubleSpinBox,
+    QDateEdit, QTimeEdit, QDateTimeEdit, QSlider, QDial) ignoreras vid
+    mushjulsskroll så länge de INTE är specifikt markerade.
   - När ett sådant omarkerat fält skrollas över skickas skrollningen vidare
     till närmaste skrollbara sidbehållare (QScrollArea) så att sidan rullar
     vidare utan att fastna i textfält eller råka ändra rullmenyval.
-  - När användaren specifikt markerar ett textfält eller en rullmeny
-    (genom klick/fokus eller genom att öppna rullmenyns lista) fungerar
-    skrollning i det markerade fältet/listan som vanligt.
+  - **Rullgardinsmenyer styrs ALDRIG av mushjulet** – inte ens efter ett
+    klick och inte ens med listan öppen. Valet görs med klick i listan
+    eller med piltangenterna; hjulet skrollar alltid sidan i stället, så
+    att glastypen inte kan ändras av misstag när man scrollar.
+  - Textfält som användaren klickat i fungerar som vanligt: hjulet
+    skrollar fältets eget innehåll.
   - Vänsterklick på passiv sidbakgrund (kort, etikett utan länk/buddy,
     skrollyta) avmarkerar fokuserat textfält/rullmeny, och pågående
     sidskroll utanför ett markerat fält hindrar fältet från att kapa
@@ -171,10 +173,12 @@ class _WheelGuard(QObject):  # type: ignore[misc]
     def _handle_wheel(self, obj: object, event: object) -> bool:
         """Hantera mushjulshändelse. True = konsumera (fältet ignoreras).
 
-        Regler (v3.0):
-        * Värdefält (glastyp-rullmeny, spinnrutor, reglage) ändrar ALDRIG
-          värde av mushjulet – bara av ett nyss gjort klick eller en öppen
-          lista. Skrollen går då vidare till sidan.
+        Regler (v3.1):
+        * Rullgardinsmenyer (glastyp m.fl.) ändrar ALDRIG val av mushjulet
+          – varken efter klick eller med öppen lista. Skrollen går alltid
+          vidare till sidan; valet görs med klick eller piltangenter.
+        * Övriga värdefält (spinnrutor, reglage) ändrar ALDRIG värde av
+          mushjulet – bara av ett nyss gjort klick.
         * Textfält som användaren själv klickat i får skrolla sitt eget
           innehåll; är innehållet redan i toppen/botten går skrollen vidare
           till sidan (ingen "död" skroll).
@@ -204,11 +208,18 @@ class _WheelGuard(QObject):  # type: ignore[misc]
 
         self._ensure_no_wheel_focus(control)
 
-        # 1) Öppen rullmenylista: användaren scrollar i listan med flit.
+        # 1) Rullgardinsmeny (även med öppen lista): mushjulet får ALDRIG
+        #    byta val. Annars ändras glastypen av misstag när sidan scrollas
+        #    och pekaren glider över fältet. Skrollen går till sidan i
+        #    stället – valet görs med klick eller piltangenter.
+        if self._is_combo_control(control):
+            self._forward_wheel(control, event, delta_y, delta_x, now)
+            return True
         if self._is_combo_popup_open(control) or self._in_popup(control):
             return False
 
-        # 2) Värdefält: bara ett nyss gjort klick får styra värdet.
+        # 2) Övriga värdefält (spinnruta, reglage): bara ett nyss gjort klick
+        #    får styra värdet.
         if self._is_value_control(control):
             if self._recent_input(control, now):
                 return False
@@ -277,7 +288,7 @@ class _WheelGuard(QObject):  # type: ignore[misc]
             control = self._resolve_guarded_widget(obj)
         except Exception:
             control = None
-        if control is not None and self._is_value_control(control):
+        if control is not None and not self._is_combo_control(control) and self._is_value_control(control):
             now = time.monotonic()
             # Bara det senast klickade fältet får styras av hjulet.
             self._recent_inputs.clear()
@@ -418,6 +429,20 @@ class _WheelGuard(QObject):  # type: ignore[misc]
             current = parent
         return found
 
+    @staticmethod
+    def _is_combo_control(widget: object) -> bool:
+        """True för rullgardinsmenyer – de får aldrig styras av mushjulet."""
+        if widget is None:
+            return False
+        if type(widget).__name__ in ("QComboBox", "ClickableComboBox"):
+            return True
+        if not HAS_QT:
+            return False
+        try:
+            return isinstance(widget, QComboBox)
+        except Exception:
+            return False
+
     @classmethod
     def _is_value_control(cls, widget: object) -> bool:
         """True för fält där mushjulet *ändrar ett värde* (combo/spin/slider/dial)."""
@@ -551,9 +576,10 @@ class _WheelGuard(QObject):  # type: ignore[misc]
         except Exception:
             return False
 
-        # Öppen rullmenylista är alltid explicit öppnad av användaren.
-        if self._is_combo_popup_open(control):
-            return True
+        # En rullgardinsmeny blir aldrig markerad för mushjulet – varken av
+        # klick eller av en öppen lista. Valet görs med klick/piltangenter.
+        if self._is_combo_control(control):
+            return False
 
         ts = time.monotonic() if now is None else now
         if ts < self._page_scroll_until:

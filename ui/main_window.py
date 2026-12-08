@@ -3711,6 +3711,9 @@ class MainWindow(QMainWindow):
             grid.setSpacing(10)
             colors = ["accent", "purple", "success", "warning"]
             palette = self._c()
+            # Standardvärden för rullgardinsmenyer (glastyp = Vindruta) som
+            # användaren inte angett själv – sparas efter uppbyggnaden.
+            defaults_to_save: Dict[str, str] = {}
 
             for row, key in enumerate(keys):
                 key_l = key.lower()
@@ -3728,8 +3731,13 @@ class MainWindow(QMainWindow):
                 default = str(saved.get(key, saved.get(key_l, "")) or "")
                 if key_l in PLACEHOLDER_DROPDOWNS:
                     from ui.clickable_combo import ClickableComboBox
+                    options = PLACEHOLDER_DROPDOWNS[key_l]
+                    # Rullgardinsmenyer har en standard (glastyp = Vindruta)
+                    # som gäller direkt – inte bara efter en sändning.
+                    if not default.strip() and options:
+                        default = options[0]
                     field: QWidget = ClickableComboBox()
-                    field.addItems(PLACEHOLDER_DROPDOWNS[key_l])  # type: ignore[attr-defined]
+                    field.addItems(options)  # type: ignore[attr-defined]
                     field.setEditable(True)  # type: ignore[attr-defined]
                     if default:
                         field.setCurrentText(default)  # type: ignore[attr-defined]
@@ -3769,6 +3777,10 @@ class MainWindow(QMainWindow):
                     field = line_edit
                     cell_widget = line_edit
                 grid.addWidget(cell_widget, row, 1)
+                if key_l in PLACEHOLDER_DROPDOWNS and default.strip():
+                    # Kom ihåg standarden (t.ex. "Vindruta") så att den gäller
+                    # även när mallen byts och fälten byggs om.
+                    defaults_to_save[key] = default.strip()
 
                 is_done = bool(default.strip()) or (key_l == "vin" and no_vin_saved)
                 indicator = QLabel("✅" if is_done else "⬜")
@@ -3779,6 +3791,11 @@ class MainWindow(QMainWindow):
 
             grid.setColumnStretch(1, 1)
             self._ph_area.addLayout(grid)
+            if defaults_to_save:
+                merged = dict(saved)
+                merged.update(defaults_to_save)
+                if merged != saved:
+                    self.settings.set("replacements_values", merged)
             from ui.keyboard_navigation import configure_tab_flow
             configure_tab_flow(getattr(self, '_wizard_steps', []))
             self._ensure_subject_contains_model_and_reg(update_field=True)

@@ -270,6 +270,51 @@ class NoVinCheckboxUiTests(unittest.TestCase):
         win._set_log_view_mode("today")
         self.assertEqual(win._log_view_mode, "today")
 
+    def test_glass_type_defaults_to_windshield_without_any_saved_value(self) -> None:
+        """Glastypen ska vara "Vindruta" som standard – direkt, utan att
+        användaren först fyller i något eller skickar ett mejl."""
+        from script.templates import PLACEHOLDER_DROPDOWNS
+
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / ".portable").touch()
+        tpl_dir = root / "Mallar"
+        tpl_dir.mkdir(parents=True)
+        create_template(
+            tpl_dir / "ruta_test.docx",
+            "Offert ::modell::",
+            "Hej!\nRuta: ::ruta::\nMed vänlig hälsning",
+            overwrite=True,
+        )
+        settings = SettingsManager(root)
+        settings.set("auto_update_check", False)
+        settings.set("ui_language", "sv")
+        settings.set("close_to_tray", False)
+        settings.set("template_dir", "Mallar")
+        bus = EventBus()
+        win = MainWindow(settings, bus, RecoveryManager(bus))
+        self.addCleanup(win.close)
+        self.addCleanup(win.deleteLater)
+
+        win._scan_tpls()
+        idx = win._tpl_combo.findText("ruta_test.docx")
+        self.assertGreaterEqual(idx, 0)
+        win._tpl_combo.setCurrentIndex(idx)
+        win._on_tpl_sel("ruta_test.docx")
+        self.app.processEvents()
+
+        ruta_widget = win._ph_inputs.get("ruta")
+        self.assertIsNotNone(ruta_widget, "glastyp-fältet saknas")
+        self.assertEqual(ruta_widget.currentText(), PLACEHOLDER_DROPDOWNS["ruta"][0])
+        self.assertEqual(ruta_widget.currentText(), "Vindruta")
+        # Standarden ska också vara sparad, så att den gäller vid mallbyte.
+        self.assertEqual(
+            (settings.get("replacements_values") or {}).get("ruta"), "Vindruta"
+        )
+        # Alla 13 glastyper finns kvar att välja bland.
+        self.assertEqual(ruta_widget.count(), len(PLACEHOLDER_DROPDOWNS["ruta"]))
+
 
 if __name__ == "__main__":
     unittest.main()
