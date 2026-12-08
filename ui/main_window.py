@@ -299,6 +299,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QStatusBar,
     QTableWidget,
     QTableWidgetItem,
@@ -357,7 +358,14 @@ except Exception:  # pragma: no cover
             return None
 
 try:
-    from ui.styles import StyleEngine, get_colors
+    from ui.styles import (
+        TEXT_SCALE_DEFAULT,
+        TEXT_SCALE_MAX,
+        TEXT_SCALE_MIN,
+        StyleEngine,
+        get_colors,
+        normalize_text_scale,
+    )
 except Exception:  # pragma: no cover
     class StyleEngine:  # type: ignore[no-redef]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -392,6 +400,19 @@ except Exception:  # pragma: no cover
             "entry_fg": "#FFFFFF",
             "panel_bg": "#232336",
         }
+
+    # Samma gränser som ui.styles – fallbacken får aldrig sakna dem, annars
+    # kraschar inställningsfliken när ui.styles inte kan importeras.
+    TEXT_SCALE_MIN = 85
+    TEXT_SCALE_MAX = 150
+    TEXT_SCALE_DEFAULT = 100
+
+    def normalize_text_scale(value: Any) -> int:  # type: ignore[no-redef]
+        try:
+            number = int(round(float(value)))
+        except (TypeError, ValueError):
+            return TEXT_SCALE_DEFAULT
+        return max(TEXT_SCALE_MIN, min(TEXT_SCALE_MAX, number))
 
 try:
     from ui.preview import PreviewTab
@@ -6158,6 +6179,34 @@ class MainWindow(QMainWindow):
         outer_layout.setContentsMargins(8, 6, 8, 6)
         outer_layout.setSpacing(8)
 
+        # (#F52) Sökfält överst – filtrerar fram rätt underflik och kort
+        # i stället för att leta bland fyra underflikar med dussintals fält.
+        search_row = QWidget()
+        search_layout = QHBoxLayout(search_row)
+        search_layout.setContentsMargins(0, 0, 0, 0)
+        search_layout.setSpacing(8)
+        self._settings_search = QLineEdit()
+        self._settings_search.setPlaceholderText(
+            "🔎 Sök inställning – t.ex. smtp, signatur, textskala, backup"
+        )
+        self._settings_search.setClearButtonEnabled(True)
+        self._settings_search.setMinimumHeight(32)
+        self._settings_search.setMinimumWidth(260)
+        self._settings_search.textChanged.connect(self._filter_settings)
+        search_layout.addWidget(self._settings_search, stretch=1)
+        btn_clear_search = QPushButton("Visa alla")
+        btn_clear_search.setMinimumHeight(32)
+        btn_clear_search.setToolTip("Rensa sökningen och visa alla inställningar")
+        btn_clear_search.clicked.connect(self._clear_settings_search)
+        search_layout.addWidget(btn_clear_search)
+        outer_layout.addWidget(search_row)
+
+        self._settings_search_hint = QLabel("")
+        self._settings_search_hint.setProperty("cssClass", "subtext")
+        self._settings_search_hint.setWordWrap(True)
+        self._settings_search_hint.setVisible(False)
+        outer_layout.addWidget(self._settings_search_hint)
+
         self._settings_widgets = {}
         self._settings_subtabs = QTabWidget()
         self._settings_subtabs.setDocumentMode(True)
@@ -6189,8 +6238,38 @@ class MainWindow(QMainWindow):
             sc.setWidget(page)
             return sc
 
-        # 1. Egen underflik för att skapa & hantera avsändarprofiler (+ profilens SMTP)
+        # Korten byggs först och registreras för sökfiltret (#F52), sedan
+        # läggs de i sina underflikar. Ordningen styr både visning och sökning.
         profiles_card, smtp_card = self._build_settings_profiles_and_smtp_cards()
+        card_sending = self._build_settings_group_sending()
+        card_deliv = self._build_settings_group_deliverability()
+        card_tb = self._build_thunderbird_group()
+        card_tpl = self._build_settings_group_templates()
+        card_paths = self._build_settings_group_paths()
+        card_img = self._build_settings_group_images()
+        card_ui = self._build_settings_group_ui()
+        card_log = self._build_settings_group_logging()
+        card_upd = self._build_settings_group_updates()
+        card_backup = self._build_settings_group_backup()
+        card_support = self._build_settings_group_support()
+
+        self._settings_search_groups: List[Tuple[str, QWidget]] = [
+            ("Avsändarprofiler", profiles_card),
+            ("SMTP", smtp_card),
+            ("Sändning", card_sending),
+            ("Leveransbarhet DNS/SPF/DKIM/DMARC", card_deliv),
+            ("Thunderbird", card_tb),
+            ("Mallar", card_tpl),
+            ("Sökvägar", card_paths),
+            ("Bilder och bilagor", card_img),
+            ("Utseende tema textskala språk", card_ui),
+            ("Loggar", card_log),
+            ("Uppdateringar", card_upd),
+            ("Säkerhetskopiering och backup", card_backup),
+            ("Stöd och donation", card_support),
+        ]
+
+        # 1. Egen underflik för att skapa & hantera avsändarprofiler (+ profilens SMTP)
         idx_prof = self._settings_subtabs.addTab(
             _wrap_scroll([profiles_card, smtp_card], two_col=True),
             "Avsändarprofiler",
@@ -6199,35 +6278,21 @@ class MainWindow(QMainWindow):
 
         # 2. Sändning, leveransbarhet (SPF/DKIM/DMARC) & Thunderbird
         idx_send = self._settings_subtabs.addTab(
-            _wrap_scroll([
-                self._build_settings_group_sending(),
-                self._build_settings_group_deliverability(),
-                self._build_thunderbird_group(),
-            ]),
+            _wrap_scroll([card_sending, card_deliv, card_tb]),
             "Sändning, DNS & Thunderbird",
         )
         self._settings_subtab_icon_specs.append((idx_send, "shield"))
 
         # 3. Mallar, sökvägar & bildoptimering
         idx_tpl = self._settings_subtabs.addTab(
-            _wrap_scroll([
-                self._build_settings_group_templates(),
-                self._build_settings_group_paths(),
-                self._build_settings_group_images(),
-            ]),
+            _wrap_scroll([card_tpl, card_paths, card_img]),
             "Mallar, Sökvägar & Bilder",
         )
         self._settings_subtab_icon_specs.append((idx_tpl, "templates"))
 
         # 4. Utseende, loggar, uppdateringar, säkerhetskopiering & stöd
         idx_sys = self._settings_subtabs.addTab(
-            _wrap_scroll([
-                self._build_settings_group_ui(),
-                self._build_settings_group_logging(),
-                self._build_settings_group_updates(),
-                self._build_settings_group_backup(),
-                self._build_settings_group_support(),
-            ]),
+            _wrap_scroll([card_ui, card_log, card_upd, card_backup, card_support]),
             "Utseende, Drift & Backup",
         )
         self._settings_subtab_icon_specs.append((idx_sys, "settings"))
@@ -6552,6 +6617,39 @@ class MainWindow(QMainWindow):
         form = QFormLayout(group)
         form.addRow("Tema", self._make_settings_combo("theme", ["system", "dark", "light"]))
         form.addRow(tr("settings.language_row"), self._make_settings_combo("language", ["sv", "en"]))
+        # (#F51) Textskala 85–150 % – gäller hela appen, sparas per dator.
+        self._text_scale_slider = QSlider(Qt.Orientation.Horizontal)
+        self._text_scale_slider.setRange(TEXT_SCALE_MIN, TEXT_SCALE_MAX)
+        self._text_scale_slider.setSingleStep(5)
+        self._text_scale_slider.setPageStep(10)
+        self._text_scale_slider.setTickInterval(5)
+        self._text_scale_slider.setMinimumWidth(220)
+        self._text_scale_slider.setMinimumHeight(32)
+        self._text_scale_slider.setToolTip(
+            "Textskala för hela appen. 100 % är normal storlek."
+        )
+        try:
+            current_scale = normalize_text_scale(self.settings.get("text_scale", 100))
+        except Exception:
+            current_scale = TEXT_SCALE_DEFAULT
+        self._text_scale_slider.setValue(current_scale)
+        self._text_scale_label = QLabel(f"{current_scale} %")
+        self._text_scale_label.setMinimumWidth(56)
+        self._text_scale_label.setWordWrap(False)
+        scale_row = QWidget()
+        scale_row_layout = QHBoxLayout(scale_row)
+        scale_row_layout.setContentsMargins(0, 0, 0, 0)
+        scale_row_layout.setSpacing(10)
+        scale_row_layout.addWidget(self._text_scale_slider, stretch=1)
+        scale_row_layout.addWidget(self._text_scale_label)
+        btn_scale_reset = QPushButton("Normal")
+        btn_scale_reset.setMinimumHeight(32)
+        btn_scale_reset.setToolTip("Återställ textskalan till 100 %")
+        btn_scale_reset.clicked.connect(self._reset_text_scale)
+        scale_row_layout.addWidget(btn_scale_reset)
+        self._text_scale_slider.valueChanged.connect(self._on_text_scale_changed)
+        form.addRow("Textskala", scale_row)
+
         form.addRow("Startläge", QLabel("Alltid minimerad – systemfält eller aktivitetsfält"))
         form.addRow("Close to tray", self._make_settings_checkbox("close_to_tray", "Stäng till tray"))
         form.addRow("Minimize to tray", self._make_settings_checkbox("minimize_to_tray", "Minimera till tray"))
@@ -6799,6 +6897,89 @@ class MainWindow(QMainWindow):
         row.addStretch()
         form.addRow("", row_widget)
         return group
+
+    # ── #F51 Textskala ─────────────────────────────────────────────────────
+    def _on_text_scale_changed(self, value: int) -> None:
+        """Tillämpa textskalan direkt när reglaget flyttas."""
+        applied = normalize_text_scale(value)
+        label = getattr(self, "_text_scale_label", None)
+        if label is not None:
+            label.setText(f"{applied} %")
+        engine = getattr(self, "_style", None)
+        try:
+            if engine is not None and hasattr(engine, "set_text_scale"):
+                engine.set_text_scale(applied)
+            else:
+                self.settings.set("text_scale", applied)
+        except Exception:
+            log.debug("Kunde inte tillämpa textskalan", exc_info=True)
+
+    def _reset_text_scale(self) -> None:
+        """Återställ textskalan till 100 %."""
+        slider = getattr(self, "_text_scale_slider", None)
+        if slider is not None:
+            slider.setValue(TEXT_SCALE_DEFAULT)
+        else:
+            self._on_text_scale_changed(TEXT_SCALE_DEFAULT)
+
+    # ── #F52 Sökfält i Inställningar ───────────────────────────────────────
+    def _filter_settings(self, text: str) -> None:
+        """Visa bara de inställningskort som matchar sökordet.
+
+        Tom sökning visar allt igen. En rad vars etikett matchar markeras
+        dessutom, så att man ser *varför* kortet kom med.
+        """
+        needle = str(text or "").strip().lower()
+        matches = 0
+        for label, group in getattr(self, "_settings_search_groups", []):
+            try:
+                haystack = f"{label}\n{group.title()}".lower()
+                for widget in group.findChildren(QWidget):
+                    for attr in ("text", "currentText", "toolTip", "placeholderText"):
+                        getter = getattr(widget, attr, None)
+                        if callable(getter):
+                            try:
+                                haystack += "\n" + str(getter() or "")
+                            except Exception:
+                                continue
+                visible = not needle or needle in haystack
+                group.setVisible(visible)
+                if visible:
+                    matches += 1
+            except RuntimeError:
+                continue  # widgeten är redan borttagen
+        hint = getattr(self, "_settings_search_hint", None)
+        if hint is not None:
+            if not needle:
+                hint.setText("")
+                hint.setVisible(False)
+            else:
+                hint.setVisible(True)
+                hint.setText(
+                    f"🔎 {matches} träffar för \u201c{text.strip()}\u201d"
+                    if matches
+                    else f"Inget matchar \u201c{text.strip()}\u201d – rensa sökningen för att se allt"
+                )
+        # Byt till den underflik där första träffen ligger, annars ser man
+        # sökningen "fungera" utan att något syns.
+        if needle and matches:
+            for label, group in getattr(self, "_settings_search_groups", []):
+                if not group.isVisible():
+                    continue
+                page = group
+                while page is not None and page.parentWidget() is not None:
+                    if self._settings_subtabs.indexOf(page) >= 0:
+                        self._settings_subtabs.setCurrentIndex(
+                            self._settings_subtabs.indexOf(page)
+                        )
+                        return
+                    page = page.parentWidget()
+                return
+
+    def _clear_settings_search(self) -> None:
+        field = getattr(self, "_settings_search", None)
+        if field is not None:
+            field.clear()
 
     def _reload_settings_form(self) -> None:
         data = (

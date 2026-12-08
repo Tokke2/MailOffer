@@ -29,7 +29,7 @@ SOURCE_DIRS = ("ui", "core", "script", "tools")
 
 # id -> (kort rubrik, [signaturer som måste finnas i källkoden])
 SUGGESTIONS: dict[str, tuple[str, list[str]]] = {
-    "F51": ("Textskala 85–150 %", ["font_scale", "setPointSizeF"]),
+    "F51": ("Textskala 85–150 %", ["def set_text_scale", "def scale_qss_fonts"]),
     "F52": ("Sökfält i Inställningar", ["settings_search", "_filter_settings"]),
     "F53": ("Platshållar-räknare i Steg 1", ["_placeholder_progress", "ifyllda"]),
     "F54": ("Favoritmallar (★)", ["favorite_templates", "favoritmall"]),

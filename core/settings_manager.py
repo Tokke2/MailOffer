@@ -201,6 +201,8 @@ def get_defaults() -> Dict[str, Any]:
         "theme": "system",
         # UI-språk (sv/en) – styr core/i18n (v5.4: hela app-skalet)
         "language": "sv",
+        # (#F51) Textskala i procent för hela appen (85–150, 100 = normal)
+        "text_scale": 100,
 
         # Uppdateringar från GitHub Releases (v5.4) – schema oförändrad
         # (24), defaults-merge täcker gamla filer precis som tidigare
@@ -602,6 +604,8 @@ class SettingsManager:
             "smtp_timeout": (30, 5, 300),
             "image_jpeg_quality": (92, 60, 100),
             "image_png_compress_level": (6, 0, 9),
+            # (#F51) Textskala i procent – kläms alltid till 85–150.
+            "text_scale": (100, 85, 150),
         }
         for key, (default, lo, hi) in int_fields.items():
             try:

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 # stdlib
 import logging
+import re
 import sys
 from typing import Any, Dict, Literal, Optional, cast
 
@@ -259,6 +260,57 @@ _ALIASES = {"auto": "system"}
 # ── QSS-cache (v1.3) ───────────────────────────────────────────────────
 _qss_cache: Dict[str, str] = {}
 
+# ── Textskala (#F51) ────────────────────────────────────────────────────────
+# QSS-filerna nedan har hårdkodade "font-size: 10.5pt". Att bara sätta
+# app.setFont() räcker därför INTE – storlekarna måste skalas i själva QSS:en.
+# Skalan sparas i inställningarna och gäller hela appen.
+TEXT_SCALE_MIN = 85
+TEXT_SCALE_MAX = 150
+TEXT_SCALE_DEFAULT = 100
+_text_scale: int = TEXT_SCALE_DEFAULT
+
+
+def normalize_text_scale(value) -> int:
+    """Kläm textskalan till 85–150 % och fall tillbaka på 100 % vid skräp."""
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError):
+        return TEXT_SCALE_DEFAULT
+    return max(TEXT_SCALE_MIN, min(TEXT_SCALE_MAX, number))
+
+
+def get_text_scale() -> int:
+    """Aktiv textskala i procent (100 = normal)."""
+    return _text_scale
+
+
+def set_text_scale(value) -> int:
+    """Sätt textskalan och töm QSS-cachen så att nya storlekar slår igenom."""
+    global _text_scale
+    _text_scale = normalize_text_scale(value)
+    _qss_cache.clear()
+    return _text_scale
+
+
+def scaled_font_pt(base_pt: float = 10.5) -> float:
+    """Baspunktstorlek justerad med textskalan."""
+    return max(6.0, base_pt * _text_scale / 100.0)
+
+
+_FONT_SIZE_RE = re.compile(r"font-size:\s*([0-9]+(?:\.[0-9]+)?)pt")
+
+
+def scale_qss_fonts(qss: str) -> str:
+    """Skala alla font-size-värden i en QSS-sträng med textskalan."""
+    if _text_scale == TEXT_SCALE_DEFAULT:
+        return qss
+
+    def _replace(match: re.Match) -> str:
+        scaled = float(match.group(1)) * _text_scale / 100.0
+        return f"font-size: {scaled:.1f}pt"
+
+    return _FONT_SIZE_RE.sub(_replace, qss)
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # QSS-GENERERING
@@ -298,7 +350,7 @@ def apply_ui_palette(app, colors):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(colors['disabled_fg']))
     app.setPalette(palette)
     font = QFont(preferred_ui_font())
-    font.setPointSizeF(10.5)
+    font.setPointSizeF(scaled_font_pt(10.5))
     font.setStyleStrategy(
         QFont.StyleStrategy.PreferAntialias | QFont.StyleStrategy.PreferQuality
     )
@@ -1136,12 +1188,12 @@ def get_cached_qss(mode: str) -> str:
     """Returnera cachad QSS för läge + font (v1.4) – begränsad cache."""
     normalized = _ALIASES.get(mode, mode)
     theme_key = "dark" if normalized == "dark" else "light"
-    cache_key = f"{theme_key}:{preferred_ui_font()}"
+    cache_key = f"{theme_key}:{preferred_ui_font()}:{_text_scale}"
     if cache_key not in _qss_cache:
         if len(_qss_cache) >= 8:
             _qss_cache.clear()
         palette = DARK_COLORS if theme_key == "dark" else LIGHT_COLORS
-        _qss_cache[cache_key] = build_qss(palette)
+        _qss_cache[cache_key] = scale_qss_fonts(build_qss(palette))
     return _qss_cache[cache_key]
 
 
@@ -1156,7 +1208,29 @@ class StyleEngine:
         self._settings = settings
         self._bus = event_bus
         self._mode: Literal["light", "dark"] = self._resolve_mode()
+        self._sync_text_scale()
         log.debug("StyleEngine initierad (läge=%s)", self._mode)
+
+    def _sync_text_scale(self) -> int:
+        """Läs textskalan ur inställningarna (#F51)."""
+        try:
+            stored = self._settings.get("text_scale", TEXT_SCALE_DEFAULT)
+        except Exception:
+            stored = TEXT_SCALE_DEFAULT
+        return set_text_scale(stored)
+
+    def set_text_scale(self, percent) -> int:
+        """Spara och tillämpa textskalan direkt, utan omstart."""
+        applied = set_text_scale(percent)
+        try:
+            self._settings.set("text_scale", applied)
+        except Exception:
+            log.debug("Kunde inte spara textskalan", exc_info=True)
+        self.apply()
+        return applied
+
+    def get_text_scale(self) -> int:
+        return get_text_scale()
 
     def get_theme(self) -> Literal["light", "dark"]:
         """Returnerar upplöst tema."""
@@ -1174,6 +1248,7 @@ class StyleEngine:
     def apply(self, app: Optional[QApplication] = None) -> None:
         """Applicera QSS globalt på QApplication (v1.3: cachad QSS)."""
         self._mode = self._resolve_mode()
+        self._sync_text_scale()
         qapp = app or QApplication.instance()
         if qapp is None:
             log.warning("apply(): ingen QApplication.")
@@ -1279,6 +1354,14 @@ __all__ = [
     "STEP_COLORS",
     "StyleEngine",
     "build_qss",
+    "normalize_text_scale",
+    "get_text_scale",
+    "set_text_scale",
+    "scaled_font_pt",
+    "scale_qss_fonts",
+    "TEXT_SCALE_MIN",
+    "TEXT_SCALE_MAX",
+    "TEXT_SCALE_DEFAULT",
     "get_cached_qss",
     "get_colors",
     "get_step_color",
