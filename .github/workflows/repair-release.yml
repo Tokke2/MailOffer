@@ -1,0 +1,54 @@
+name: Reparera release-paket
+
+# Om release-sidan blivit av med sitt paket (t.ex. efter ett nätavbrott mitt i
+# en uppladdning) kan den återställas härifrån – utan att vänta på en ny
+# commit och utan att gå via en utvecklardator.
+#
+# Kör manuellt: Actions → "Reparera release-paket" → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      note:
+        description: "Release-not (lämna tom för att behålla nuvarande)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-sync
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Kontrollera att koden är hel innan publicering
+        run: python -m compileall -q -x '(^|/)(\.venv|__pycache__|node_modules)/' .
+
+      - name: Bygg paketet och lägg det på release-sidan
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -n "${{ inputs.note }}" ]; then
+            python tools/sync_latest_release.py --note "${{ inputs.note }}"
+          else
+            python tools/sync_latest_release.py --keep-notes
+          fi
+
+      - name: Verifiera att paketet faktiskt ligger uppe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/verify_release_assets.py

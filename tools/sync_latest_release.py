@@ -420,35 +420,56 @@ def upload_release_assets(
         for asset in assets
         if asset.get("name") and asset.get("id")
     }
-    if prune_stale_zips:
-        keep = {Path(path).name for path in paths}
-        for asset in assets:
-            name = str(asset.get("name") or "")
-            if name.lower().endswith(".zip") and name not in keep and asset.get("id"):
-                try:
-                    caller("DELETE", f"repos/{repo}/releases/assets/{int(asset['id'])}", None)
-                except Exception:
-                    pass
+
     # Manifestet laddas upp SIST, så att det alltid beskriver det zip-paket
     # som ligger bredvid det (aldrig ett halvuppladdat paket).
     ordered = sorted(
         (Path(p) for p in paths),
         key=lambda p: (p.name.lower() == "release-manifest.json", p.name),
     )
+
+    # Ladda upp först, ersätt sedan. Ett nätavbrott mitt i får ALDRIG lämna
+    # release-sidan utan paket: tidigare raderades det gamla zip-paketet innan
+    # det nya fanns på plats, och då releasen sattes till Latest stod
+    # användarna utan nedladdningsbart paket (appen kunde inte uppdatera).
+    staged: list[tuple[str, int]] = []
     for path in ordered:
         if not path.is_file():
             continue
-        if path.name in by_name:
-            caller("DELETE", f"repos/{repo}/releases/assets/{by_name[path.name]}", None)
         if token:
-            _upload_asset_http(token, repo, release_id, path)
+            new_id = _upload_asset_http(token, repo, release_id, path)
         else:
-            _upload_asset_gh(repo, release_id, path)
+            new_id = _upload_asset_gh(repo, release_id, path)
+        staged.append((path.name, new_id))
         uploaded.append(path.name)
+
+    # Först när allt ligger uppe tas de gamla filerna bort.
+    for name, new_id in staged:
+        old_id = by_name.get(name)
+        if old_id and old_id != new_id:
+            try:
+                caller("DELETE", f"repos/{repo}/releases/assets/{old_id}", None)
+            except Exception:
+                pass
+    if prune_stale_zips:
+        keep = {Path(path).name for path in paths}
+        fresh_ids = {new_id for _, new_id in staged}
+        for asset in assets:
+            name = str(asset.get("name") or "")
+            asset_id = asset.get("id")
+            if not name.lower().endswith(".zip") or name in keep or not asset_id:
+                continue
+            if int(asset_id) in fresh_ids:
+                continue
+            try:
+                caller("DELETE", f"repos/{repo}/releases/assets/{int(asset_id)}", None)
+            except Exception:
+                pass
     return uploaded
 
 
-def _upload_asset_http(token: str, repo: str, release_id: int, path: Path) -> None:
+def _upload_asset_http(token: str, repo: str, release_id: int, path: Path) -> int:
+    """Ladda upp en tillgång och returnera dess id (0 om svaret saknar id)."""
     import urllib.parse
 
     name = urllib.parse.quote(path.name, safe="")
@@ -460,10 +481,15 @@ def _upload_asset_http(token: str, repo: str, release_id: int, path: Path) -> No
     req.add_header("Content-Type", "application/octet-stream")
     req.add_header("User-Agent", "MailOffer-ReleaseSync/1.0")
     with urllib.request.urlopen(req, timeout=180) as resp:
-        resp.read()
+        raw = resp.read()
+    try:
+        return int(json.loads(raw.decode("utf-8")).get("id") or 0)
+    except Exception:
+        return 0
 
 
-def _upload_asset_gh(repo: str, release_id: int, path: Path) -> None:
+def _upload_asset_gh(repo: str, release_id: int, path: Path) -> int:
+    """Ladda upp via gh och returnera tillgångens id."""
     proc = subprocess.run(
         [
             "gh",
@@ -484,6 +510,10 @@ def _upload_asset_gh(repo: str, release_id: int, path: Path) -> None:
         raise RuntimeError(
             f"Uppladdning av {Path(path).name} misslyckades: {proc.stderr.strip()[:300]}"
         )
+    try:
+        return int(json.loads(proc.stdout or "{}").get("id") or 0)
+    except Exception:
+        return 0
 
 
 def _detect_git_head_and_branch() -> Tuple[str, str]:

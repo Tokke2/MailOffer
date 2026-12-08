@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Release-uppladdningen får aldrig lämna release-sidan utan paket.
+
+Verkligt fel (BUILD 2026102395): ``upload_release_assets`` raderade det gamla
+zip-paketet **innan** det nya laddats upp. När nätverket föll mitt i stod
+release-sidan helt tom – och eftersom releasen är ``Latest`` kunde appens
+uppdaterare inte längre hämta något paket alls.
+
+Rätt ordning är: ladda upp allt nytt först, radera det gamla sedan.
+Dessa tester använder en låtsad API-anropare och behöver varken nätverk
+eller GitHub-inloggning.
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+for entry in (str(ROOT), str(TOOLS)):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+import sync_latest_release as sync  # noqa: E402
+
+
+class FakeCaller:
+    """Låtsad GitHub-API:are som bokför alla anrop i ordning."""
+
+    def __init__(self, existing: list[dict] | None = None) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.existing = existing or []
+
+    def __call__(self, method: str, path: str, body) -> list[dict]:
+        self.calls.append((method, path))
+        if method == "GET" and path.endswith("/assets?per_page=100"):
+            return self.existing
+        return []
+
+    def deletes(self) -> list[str]:
+        return [path for method, path in self.calls if method == "DELETE"]
+
+
+class UploadOrderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(_temp_dir()))
+        self.zip_path = self.tmp / "MailOffer-2026102395.zip"
+        self.zip_path.write_bytes(b"PK\x03\x04zip")
+        self.manifest_path = self.tmp / "RELEASE-MANIFEST.json"
+        self.manifest_path.write_text("{}", encoding="utf-8")
+        self.paths = [self.zip_path, self.manifest_path]
+
+    def _run(self, caller, uploader):
+        original = (sync._upload_asset_http, sync._upload_asset_gh)
+        sync._upload_asset_http = uploader
+        sync._upload_asset_gh = uploader
+        self.addCleanup(lambda: setattr(sync, "_upload_asset_http", original[0]))
+        self.addCleanup(lambda: setattr(sync, "_upload_asset_gh", original[1]))
+        return sync.upload_release_assets(caller, "o/r", 1, self.paths, token="t")
+
+    def test_old_zip_is_removed_only_after_new_upload(self) -> None:
+        """Hela poängen: radering får bara ske efter lyckad uppladdning."""
+        order: list[str] = []
+
+        def uploader(token, repo, release_id, path):
+            order.append(f"upload:{Path(path).name}")
+            return 111
+
+        caller = FakeCaller(
+            existing=[{"name": "MailOffer-2026102394.zip", "id": 42}]
+        )
+        original_delete = caller.__call__
+
+        def tracking(method, path, body):
+            if method == "DELETE":
+                order.append(f"delete:{path}")
+            return original_delete(method, path, body)
+
+        result = self._run(tracking, uploader)
+        self.assertEqual(
+            result, ["MailOffer-2026102395.zip", "RELEASE-MANIFEST.json"]
+        )
+        uploads = [step for step in order if step.startswith("upload:")]
+        deletes = [step for step in order if step.startswith("delete:")]
+        self.assertEqual(len(uploads), 2)
+        self.assertTrue(deletes, "det gamla zip-paketet ska städas bort")
+        # Varje radering måste komma efter den sista uppladdningen.
+        last_upload = max(order.index(step) for step in uploads)
+        for step in deletes:
+            self.assertGreater(
+                order.index(step),
+                last_upload,
+                "ett gammalt paket raderades innan det nya fanns uppe",
+            )
+
+    def test_failed_upload_keeps_the_old_assets(self) -> None:
+        """Nätfel mitt i får inte radera något alls."""
+        def broken(token, repo, release_id, path):
+            raise OSError("EOF")
+
+        caller = FakeCaller(
+            existing=[{"name": "MailOffer-2026102394.zip", "id": 42}]
+        )
+        with self.assertRaises(OSError):
+            self._run(caller, broken)
+        self.assertEqual(
+            caller.deletes(), [], "gamla paket raderades trots att uppladdningen föll"
+        )
+
+    def test_manifest_is_uploaded_last(self) -> None:
+        """Manifestet ska beskriva det zip som redan ligger uppe."""
+        uploaded: list[str] = []
+
+        def uploader(token, repo, release_id, path):
+            uploaded.append(Path(path).name)
+            return 7
+
+        self._run(FakeCaller(), uploader)
+        self.assertEqual(uploaded[-1], "RELEASE-MANIFEST.json")
+
+    def test_uploaders_return_an_asset_id(self) -> None:
+        """Utan id kan den gamla filen inte skiljas från den nya."""
+        import inspect
+
+        for func in (sync._upload_asset_http, sync._upload_asset_gh):
+            source = inspect.getsource(func)
+            self.assertIn("return int(", source)
+            self.assertIn('"id"', source)
+
+    def test_only_stale_zips_are_pruned(self) -> None:
+        def uploader(token, repo, release_id, path):
+            return 500
+
+        caller = FakeCaller(
+            existing=[
+                {"name": "MailOffer-2026102000.zip", "id": 11},
+                {"name": "andra-filen.txt", "id": 12},
+            ]
+        )
+        self._run(caller, uploader)
+        deletes = " ".join(caller.deletes())
+        self.assertIn("11", deletes, "ett gammalt zip-paket ska bort")
+        self.assertNotIn("12", deletes, "andra tillgångar får inte röras")
+
+
+def _temp_dir():
+    import tempfile
+
+    return tempfile.TemporaryDirectory()
+
+
+if __name__ == "__main__":
+    unittest.main()
