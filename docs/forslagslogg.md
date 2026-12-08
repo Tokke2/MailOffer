@@ -59,3 +59,18 @@ Denna logg säkerställer att varje ny 10-punktslista som presenteras var 10:e c
 8. **`#F48` – Skrivskyddad "read-only"-start för support**: Startflagga som öppnar appen utan att kunna spara något, så en supportperson kan titta på inställningar och loggar utan att riskera data.
 9. **`#F49` – Diff mellan två säkerhetskopior**: Jämför två lokala backupfiler och visa vilka kontakter/mallar som tillkommit eller ändrats sedan den äldre kopian.
 10. **`#F50` – Kvitto på att mallmappen är intakt**: Efter uppdatering jämförs `Mallar/` mot en sparad checksumme-lista och visar "orörd sedan <datum>" i fliken Mallar.
+
+## Omgång 12 (`#F51`–`#F60`) – 2026-11-24
+
+Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, inkl. de dolda delarna i Omgång 2) eller tidigare omgångar här. Flera bygger vidare på det pågående layout- och skärmpassningsarbetet.
+
+1. **`#F51` – Textskala 85–150 % för hela appen**: Ett reglage i *Inställningar → System* som skalar alla flikar och dialoger utan att något klipps, sparat per dator. Löser samma problem som skärmpassningen men åt andra hållet – på en 4K-skärm blir 10,5 pt för litet, på en gammal verkstadslaptop för stort.
+2. **`#F52` – Sökfält i Inställningar**: En ruta överst i Inställningar som filtrerar fram rätt underflik och rad (`smtp`, `signatur`, `backup`), i stället för att leta bland fyra underflikar med dussintals fält.
+3. **`#F53` – Platshållar-räknare i Steg 1 (`3 av 5 ifyllda`)**: En rad ovanför fälten som visar hur många av mallens platshållare som är ifyllda, med de återstående listade. Fångar ofyllda `::ruta::`/`::regnr::` innan förhandsgranskningen, inte efter.
+4. **`#F54` – Favoritmallar (★) överst i mallväljaren**: Stjärnmärk de 3–5 mallar verkstaden faktiskt använder och få dem överst i rullgardinsmenyn, per avsändarprofil, i stället för att skrolla i en alfabetisk lista.
+5. **`#F55` – Levande bilagsmätare (`4,2 MB av 25 MB`)**: Totalstorleken för alla bilagor visas hela tiden i Steg 2 och blir gul/röd när den närmar sig gränsen, så att ett för stort utskick inte upptäcks först vid sändning.
+6. **`#F56` – "Kopiera hela utskicket som text"**: Ett klick kopierar ämne, mottagare och färdig brödtext till urklipp, för att klistra in i ett annat system eller en webbshop utan att först spara en fil.
+7. **`#F57` – Anteckning per kontakt**: Ett fritt anteckningsfält i kontaktredigeringen (`Ring alltid innan order`, `Svarar bara före 14`) som visas som rad i adressboken och som verktygstips i mottagarlistan vid utskick.
+8. **`#F58` – Kontaktens historik i kontaktredigeringen**: Längst ned i kontaktkortet visas de senaste utskicken till just den adressen med datum och svarstid, så att man ser om leverantören brukar svara innan man skickar en påminnelse.
+9. **`#F59` – Läsbara namn på alla ikonknappar**: Varje knapp som bara visar en symbol (🔄, 📋, ⚙) får ett `accessibleName`, ett verktygstips och en text för skärmläsare, så att appen går att använda med NVDA/Narrator och inte bara med mus.
+10. **`#F60` – Ämnesförslag från tidigare utskick**: När ämnesfältet fokuseras visas de senaste 10 ämnesraderna som förslag, så att en återkommande förfrågan får samma formulering som förra gången utan att skrivas om.
