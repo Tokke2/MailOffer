@@ -2329,6 +2329,17 @@ men kan välja via dropdown menyn."
    byggs (`_rebuild_ph`): saknas ett sparat värde sätts
    `PLACEHOLDER_DROPDOWNS["ruta"][0]` = "Vindruta" och sparas, så att
    glastypen alltid är förvald – utan att användaren först skickar ett mejl.
+5. **Platshållarna behålls när mallen laddas** (`_read_template` med
+   `keep_unknown=True`). Tidigare användes `replacements={}` utan
+   `keep_unknown`, vilket **raderade** `::ruta::`, `::modell::` och
+   `::reg::` redan vid mallvalet. Offerten visade då "Glastyp: " tomt
+   hur man än valde i rullgardinsmenyn, eftersom det inte fanns någon
+   platshållare kvar att ersätta. Nu följer texten valet direkt
+   (`_on_ph_chg` → `_schedule_preview_refresh` → `apply_placeholders`).
+6. **Luftig layout:** steg 1 har marginaler 14/12 px, radavstånd 10 px,
+   inmatningsfält minst 32 px höga, etiketter `minimumWidth(150)` med
+   radbrytning, rullgardinsmenyn minst 220×32 px och ✅/⬜ i en egen
+   34 px-kolumn. Inget fält klipps eller trycks ihop.
 4. Övriga regler för rensningen är oförändrade (ordning v4.9,
    clear_form_after_send, mallval + malltext behålls).
 

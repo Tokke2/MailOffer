@@ -3064,15 +3064,19 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setProperty("cssClass", "card")
         outer = QVBoxLayout(card)
-        outer.setContentsMargins(12, 8, 12, 8)
-        outer.setSpacing(7)
+        # Luftigt men fortfarande kompakt: inget fält ska kännas trångt och
+        # inget ska behöva skrollas fram i onödan.
+        outer.setContentsMargins(14, 12, 14, 12)
+        outer.setSpacing(10)
 
         from ui.responsive import WrapLayout
         top = WrapLayout()
         top.addWidget(QLabel("Mall:"))
 
         self._tpl_combo = QComboBox()
-        self._tpl_combo.setMinimumWidth(180)
+        self._tpl_combo.setMinimumWidth(240)
+        self._tpl_combo.setMinimumHeight(32)
+        self._tpl_combo.setToolTip("Välj mall – glastypen förvaljs på Vindruta")
         self._tpl_combo.currentTextChanged.connect(self._on_tpl_sel)
         top.addWidget(self._tpl_combo)
 
@@ -3106,17 +3110,25 @@ class MainWindow(QMainWindow):
         outer.addLayout(recipient_row)
 
         subject_row = QHBoxLayout()
-        subject_row.addWidget(QLabel("Ämne:"))
+        subject_row.setSpacing(10)
+        subject_label = QLabel("Ämne:")
+        subject_label.setMinimumWidth(70)
+        subject_row.addWidget(subject_label)
         self._subject = QLineEdit()
         self._subject.setPlaceholderText("Skriv ämnesrad…")
+        self._subject.setMinimumHeight(32)
+        self._subject.setClearButtonEnabled(True)
+        self._subject.setToolTip("Ämnesraden – ::ruta:: m.fl. fylls i automatiskt")
         self._subject.textChanged.connect(self._schedule_preview_refresh)
         subject_row.addWidget(self._subject, stretch=1)
         outer.addLayout(subject_row)
 
         self._editor = QTextEdit()
         # Lågt minimum + stretch: ytan följer fönstrets höjd i stället för att
-        # tvinga fram en massa scrollande i wizard-ytan.
-        self._editor.setMinimumHeight(96)
+        # tvinga fram en massa scrollande i wizard-ytan. 110 px visar
+        # rubrik + fyra rader – mindre än så blir det trångt.
+        self._editor.setMinimumHeight(110)
+        self._editor.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
         self._editor.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -3580,6 +3592,14 @@ class MainWindow(QMainWindow):
         self._status(f"📝 Mall vald: {name}", "success")
 
     def _read_template(self, path: Path) -> Tuple[str, str]:
+        """Läs mallens ämne + brödtext MED platshållarna kvar som ``::nyckel::``.
+
+        Mallen laddas i redigeringsläge: ``::ruta::``, ``::modell::`` osv.
+        måste stå kvar ordagrant så att de kan fyllas i live när
+        användaren väljer i rullgardinsmenyn (t.ex. glastyp = Bakruta).
+        Med ``replacements={}`` raderades platshållarna redan här – då stod
+        "Glastyp: " tomt i offerten hur man än valde i menyn.
+        """
         suffix = path.suffix.lower()
         if suffix == ".docx":
             from script.templates import parse_subject_and_body
@@ -3590,9 +3610,10 @@ class MainWindow(QMainWindow):
                     replacements={},
                     include_english=False,
                     remove_lines_with_missing=False,
+                    keep_unknown=True,
                 )
             except TypeError:
-                return parse_subject_and_body(str(path))
+                return parse_subject_and_body(str(path), keep_unknown=True)
 
         raw = path.read_text(encoding="utf-8", errors="replace")
         if suffix in (".html", ".htm"):
@@ -3708,7 +3729,11 @@ class MainWindow(QMainWindow):
             self._ph_area.addWidget(header)
 
             grid = QGridLayout()
-            grid.setSpacing(10)
+            # Luft mellan raderna: 13 glastyper/uppgifter ska gå att läsa
+            # utan att fälten känns ihoptryckta.
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(10)
+            grid.setContentsMargins(2, 6, 2, 6)
             colors = ["accent", "purple", "success", "warning"]
             palette = self._c()
             # Standardvärden för rullgardinsmenyer (glastyp = Vindruta) som
@@ -3726,7 +3751,11 @@ class MainWindow(QMainWindow):
                 label.setStyleSheet(
                     f"color: {color}; font-weight: bold; font-size: 10pt;"
                 )
-                grid.addWidget(label, row, 0)
+                # Etiketten får aldrig tryckas ihop till "Glastyp…" –
+                # den ska alltid gå att läsa i sin helhet.
+                label.setMinimumWidth(150)
+                label.setWordWrap(True)
+                grid.addWidget(label, row, 0, Qt.AlignmentFlag.AlignVCenter)
 
                 default = str(saved.get(key, saved.get(key_l, "")) or "")
                 if key_l in PLACEHOLDER_DROPDOWNS:
@@ -3739,6 +3768,17 @@ class MainWindow(QMainWindow):
                     field: QWidget = ClickableComboBox()
                     field.addItems(options)  # type: ignore[attr-defined]
                     field.setEditable(True)  # type: ignore[attr-defined]
+                    # Hög nog att visa "Taklucka / Panoramatak" utan att
+                    # texten klipps, och bred nog att läsas.
+                    field.setMinimumHeight(32)  # type: ignore[attr-defined]
+                    field.setMinimumWidth(220)  # type: ignore[attr-defined]
+                    field.setSizePolicy(  # type: ignore[attr-defined]
+                        QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+                    )
+                    field.setToolTip(  # type: ignore[attr-defined]
+                        "Välj glastyp – valet uppdaterar offerten direkt. "
+                        "Mushjulet ändrar aldrig valet."
+                    )
                     if default:
                         field.setCurrentText(default)  # type: ignore[attr-defined]
                     field.currentTextChanged.connect(self._on_ph_chg)  # type: ignore[attr-defined]
@@ -3773,6 +3813,8 @@ class MainWindow(QMainWindow):
                 else:
                     line_edit = QLineEdit(default)
                     line_edit.setPlaceholderText(f"Skriv {label_text.lower()}…")
+                    line_edit.setMinimumHeight(32)
+                    line_edit.setClearButtonEnabled(True)
                     line_edit.textChanged.connect(self._on_ph_chg)
                     field = line_edit
                     cell_widget = line_edit
@@ -3785,11 +3827,17 @@ class MainWindow(QMainWindow):
                 is_done = bool(default.strip()) or (key_l == "vin" and no_vin_saved)
                 indicator = QLabel("✅" if is_done else "⬜")
                 indicator.setStyleSheet("font-size: 15pt;")
+                indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                indicator.setMinimumWidth(30)
                 grid.addWidget(indicator, row, 2)
                 self._ph_inputs[key] = field
                 self._ph_row_widgets[key] = (label, cell_widget, indicator)
 
+            # Fältet tar all ledig bredd; etiketten och bocken har fast plats.
+            grid.setColumnStretch(0, 0)
             grid.setColumnStretch(1, 1)
+            grid.setColumnStretch(2, 0)
+            grid.setColumnMinimumWidth(2, 34)
             self._ph_area.addLayout(grid)
             if defaults_to_save:
                 merged = dict(saved)
