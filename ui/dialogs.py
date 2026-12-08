@@ -1079,8 +1079,8 @@ class DeliverabilityGuideDialog(QDialog):
         self._style = theme_engine
         self.setWindowTitle("📖 Leveransbarhets-guide")
         self.setModal(True)
-        self.setMinimumSize(680, 560)
-        self.resize(780, 640)
+        self.setMinimumSize(520, 420)
+        self.resize(760, 620)
         self._build_ui()
 
     def _c(self) -> Dict[str, str]:

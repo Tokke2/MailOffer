@@ -697,6 +697,17 @@ def main() -> None:
         except Exception:
             log.debug("Kunde inte installera muskjulsskydd", exc_info=True)
 
+        # Skärmpassning: varje dialog/flik anpassas till skärmens storlek.
+        # Små skärmar får skrollbara ytor med fästa knapprader, stora får
+        # luftigare fönster. Följer även med när skärmen/DPI:t ändras.
+        try:
+            from ui.screen_fit import install_screen_fit
+
+            if install_screen_fit(app) is not None:
+                log.debug("Skärmpassning installerad.")
+        except Exception:
+            log.debug("Kunde inte installera skärmpassning", exc_info=True)
+
         # MainWindow
         main_window = MainWindow(settings, event_bus, recovery)
         from core.app_icon import get_app_icon

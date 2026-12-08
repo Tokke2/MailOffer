@@ -202,7 +202,7 @@ class TemplateWizard(QWizard):
         self.setWindowTitle(
             tr("wizard.edit_title") if self.is_editing else tr("wizard.title")
         )
-        self.setMinimumSize(780, 640)
+        self.setMinimumSize(560, 420)
         self.setButtonText(QWizard.WizardButton.BackButton, tr("wizard.btn_back"))
         self.setButtonText(QWizard.WizardButton.NextButton, tr("wizard.btn_next"))
         self.setButtonText(
@@ -821,7 +821,7 @@ class TemplateVersionsDialog(QDialog):
         self.setWindowTitle(
             tr("template_versions.title", name=self.template_path.name)
         )
-        self.setMinimumSize(760, 560)
+        self.setMinimumSize(520, 400)
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
 
@@ -1005,7 +1005,7 @@ class TemplatePackDialog(QDialog):
         self.install_result = None
 
         self.setWindowTitle(tr("template_packs.title"))
-        self.setMinimumSize(680, 520)
+        self.setMinimumSize(480, 360)
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
 

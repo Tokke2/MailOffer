@@ -4,9 +4,9 @@ import weakref
 from PyQt6.QtCore import QObject, QEvent, QTimer, QRect, Qt
 from PyQt6.QtGui import QGuiApplication, QCursor
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QWidget, QDialog, QMainWindow, QWizard,
-    QMessageBox, QScrollArea, QVBoxLayout, QLayout, QFormLayout, QLabel,
-    QTableView, QTreeView,
+    QAbstractItemView, QComboBox, QWidget, QDialog, QFrame, QMainWindow,
+    QWizard, QMessageBox, QScrollArea, QVBoxLayout, QLayout, QFormLayout,
+    QLabel, QTableView, QTreeView,
 )
 
 
@@ -20,26 +20,88 @@ def bounded_geometry(rect, available, margin=12):
     return QRect(x, y, width, height)
 
 
+def _is_button_row(item):
+    """True om layoutposten är en knapprad som ska stanna kvar längst ned."""
+    layout = item.layout()
+    if layout is None:
+        return False
+    from PyQt6.QtWidgets import QDialogButtonBox
+
+    buttons = 0
+    for index in range(layout.count()):
+        child = layout.itemAt(index)
+        if child is None:
+            continue
+        widget = child.widget()
+        if isinstance(widget, QDialogButtonBox):
+            return True
+        if widget is not None and widget.__class__.__name__.endswith("QPushButton"):
+            buttons += 1
+    return buttons > 0
+
+
 def _scroll_layout(widget):
-    """Preserve the full content when a dialog cannot fit at its natural size."""
+    """Gör innehållet skrollbart när fönstret inte får plats på skärmen.
+
+    Viktigt: en knapprad längst ned (Spara/Avbryt, OK) **pinnas** kvar utanför
+    skrollområdet. Annars hamnar de viktigaste knapparna under skrollen på en
+    liten skärm – precis det man vill undvika när fönstret är trångt.
+    """
     old = widget.layout()
     if old is None or getattr(widget, '_screen_scroll', None) is not None:
         return
     # Existing scrolling dialogs retain their carefully positioned footers.
     if any(old.indexOf(scroll) >= 0 for scroll in widget.findChildren(QScrollArea)):
         return
-    content = QWidget()
     natural = old.minimumSize()
-    content.setLayout(old)  # Qt transfers ownership from the previous QWidget.
+    content = QWidget()
     content.setMinimumSize(natural)
+    pinned = []
+    while old.count():
+        item = old.takeAt(old.count() - 1)
+        if item is None:
+            continue
+        if _is_button_row(item):
+            pinned.insert(0, item)
+        else:
+            _append_item_to(content, item)
+    # Sätt tillbaka fästa rader i botten av det skrollbara innehållet är fel –
+    # de ska ligga utanför skrollen. Egna layouts läggs i content ovan.
     scroll = QScrollArea(widget)
     scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
     scroll.setWidget(content)
     root = QVBoxLayout(widget)
     root.setContentsMargins(0, 0, 0, 0)
+    root.setSpacing(0)
     root.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-    root.addWidget(scroll)
+    root.addWidget(scroll, stretch=1)
+    for item in pinned:
+        _place_item_in_layout(root, item)
     widget._screen_scroll = scroll
+
+
+def _append_item_to(container, item):
+    """Lägg en layoutpost i containerns layout (skapar den vid behov)."""
+    layout = container.layout()
+    if layout is None:
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
+    _place_item_in_layout(layout, item)
+
+
+def _place_item_in_layout(layout, item):
+    widget = item.widget()
+    if widget is not None:
+        layout.addWidget(widget)
+        return
+    child_layout = item.layout()
+    if child_layout is not None:
+        layout.addLayout(child_layout)
+        return
+    if item.spacerItem() is not None:
+        layout.addItem(item)
 
 
 def fit_dialog_to_screen(window, fraction=0.94, min_width=760, min_height=520):
@@ -168,7 +230,33 @@ def adapt_combos(window):
             view.setTextElideMode(Qt.TextElideMode.ElideNone)
 
 
+def _content_hint(window):
+    """(bredd, höjd) som fönstrets innehåll vill ha – utan att gå över skärmen."""
+    layout = window.layout()
+    if layout is None:
+        return None
+    try:
+        hint = layout.totalSizeHint()
+    except Exception:
+        return None
+    if hint.width() <= 0 or hint.height() <= 0:
+        return None
+    return hint
+
+
 def fit_window(window, available=None):
+    """Anpassa ett fönster till skärmen – litet nog att rymmas, stort nog att läsas.
+
+    Körs automatiskt för varje dialog som visas (se ``install_screen_fit``)
+    samt manuellt av dialoger som redan satt sin egen storlek.
+
+    Regler:
+    * Fönstret får aldrig vara större än skärmens tillgängliga yta.
+    * Ett fönster som är mindre än sitt innehåll krymps inte ihop – det får
+      en skrollbar yta i stället, så att ingen kontroll blir onåbar.
+    * En dialog som *vill* vara mindre än skärmen behåller sin storlek
+      (den ska inte tvingas fylla skärmen).
+    """
     if not isinstance(window, (QDialog, QMainWindow)) or not window.isWindow():
         return
     refresh_dpi = getattr(window, '_refresh_dpi_assets', None)
@@ -197,9 +285,11 @@ def fit_window(window, available=None):
     bounds = available.adjusted(12, 12, -12, -12)
     limit_width = max(1, bounds.width() - dx)
     limit_height = max(1, bounds.height() - dy)
+    hint = _content_hint(window)
     oversized = (window.minimumWidth() > limit_width or window.minimumHeight() > limit_height
                  or window.minimumSizeHint().width() > limit_width
-                 or window.minimumSizeHint().height() > limit_height)
+                 or window.minimumSizeHint().height() > limit_height
+                 or (hint is not None and hint.height() > limit_height))
     if oversized:
         if isinstance(window, QWizard):
             for page_id in window.pageIds():

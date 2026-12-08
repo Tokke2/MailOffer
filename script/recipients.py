@@ -1066,7 +1066,7 @@ class AddressBookDialog(QDialog):
         # (v5.6) Skärmanpassad storlek: fyller skärmen i stället för att
         # kräva scrollande på små/HiDPI-skärmar.
         self.setMinimumSize(520, 400)
-        self.resize(900, 640)
+        self.resize(860, 620)
         # (v5.6) Skärmanpassning sker först när dialogen visas (showEvent), så
         # att den aldrig töjs ut på en skärm som inte är användarens.
         self._screen_fitted = False
