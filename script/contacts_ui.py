@@ -113,7 +113,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # PyQt6
-from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtCore import QSize, QTimer, Qt
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -864,7 +864,10 @@ class _ContactEditDialog(QDialog):
         is_edit = edit_contact is not None
         self.setWindowTitle("✏️ Redigera kontakt" if is_edit else "➕ Ny kontakt")
         self.setModal(True)
-        self.setMinimumWidth(430)
+        # Bredare dialog: e-post, namn, företag och kategorier ska synas i
+        # sin helhet utan att fält eller kryssrutor klipps.
+        self.setMinimumWidth(520)
+        self.resize(560, 520)
 
         self._build_ui()
         if is_edit and edit_contact is not None:
@@ -877,37 +880,58 @@ class _ContactEditDialog(QDialog):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
+        # Luft mellan raderna (2026-11-24): inget fält ska kännas trångt.
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
 
-        layout.addWidget(QLabel("<b>✉️ E-post (krävs):</b>"))
+        def _field_label(text: str, *, required: bool = False) -> QLabel:
+            widget = QLabel(
+                f"<b>{text}</b>" if required else text
+            )
+            widget.setMinimumHeight(18)
+            return widget
+
+        layout.addWidget(_field_label("✉️ E-post (krävs):", required=True))
         self._email = QLineEdit()
         self._email.setPlaceholderText("namn@example.com")
+        self._email.setMinimumHeight(32)
+        self._email.setClearButtonEnabled(True)
         layout.addWidget(self._email)
 
-        layout.addWidget(QLabel("👤 Namn:"))
+        layout.addWidget(_field_label("👤 Namn:"))
         self._name = QLineEdit()
+        self._name.setPlaceholderText("För- och efternamn")
+        self._name.setMinimumHeight(32)
+        self._name.setClearButtonEnabled(True)
         layout.addWidget(self._name)
 
-        layout.addWidget(QLabel("🏢 Företag:"))
+        layout.addWidget(_field_label("🏢 Företag:"))
         self._company = QLineEdit()
+        self._company.setPlaceholderText("Företagets namn")
+        self._company.setMinimumHeight(32)
+        self._company.setClearButtonEnabled(True)
         layout.addWidget(self._company)
 
         # (v4.4) Språk per kontakt – vilken version mailet ska få
-        layout.addWidget(QLabel("🌐 Språk (mail-språk för denna kontakt):"))
+        layout.addWidget(_field_label("🌐 Språk (mail-språk för denna kontakt):"))
         self._lang_combo = QComboBox()
         self._lang_combo.addItem("🇸🇪 Svenska (SV)", "sv")
         self._lang_combo.addItem("🇬🇧 Engelska (EN)", "en")
+        self._lang_combo.setMinimumHeight(32)
         layout.addWidget(self._lang_combo)
 
         cat_box = QGroupBox("🏷️ Kategorier")
         cat_layout = QGridLayout(cat_box)
-        cat_layout.setSpacing(6)
+        cat_layout.setContentsMargins(12, 10, 12, 10)
+        cat_layout.setHorizontalSpacing(18)
+        cat_layout.setVerticalSpacing(8)
 
         existing = sorted(self._store.categories()) if self._store else []
         col = 0
         row = 0
         for category in existing:
             checkbox = QCheckBox(category)
+            checkbox.setMinimumHeight(24)
             cat_layout.addWidget(checkbox, row, col)
             self._checks[category] = checkbox
             col += 1
@@ -919,19 +943,28 @@ class _ContactEditDialog(QDialog):
         layout.addWidget(QLabel("Ny kategori (kommaseparera flera):"))
         self._new_cat = QLineEdit()
         self._new_cat.setPlaceholderText("t.ex. Kund, Partner")
+        self._new_cat.setMinimumHeight(32)
+        self._new_cat.setClearButtonEnabled(True)
         layout.addWidget(self._new_cat)
 
+        layout.addStretch(1)
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
         btn_save = QPushButton("💾 Spara")
         btn_save.setProperty("cssClass", "success")
+        btn_save.setMinimumHeight(34)
+        btn_save.setMinimumWidth(130)
         btn_save.setDefault(True)
         btn_save.clicked.connect(self._on_save)
         btn_row.addWidget(btn_save)
 
         btn_cancel = QPushButton("❌ Avbryt")
         btn_cancel.setProperty("cssClass", "danger")
+        btn_cancel.setMinimumHeight(34)
+        btn_cancel.setMinimumWidth(130)
         btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(btn_cancel)
+        btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
     def _prefill(self, contact: Contact) -> None:
@@ -1194,33 +1227,54 @@ class ContactsTab(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
+        # Luftigt: kontaktlistan ska aldrig kännas trång (2026-11-24).
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(10)
 
-        # Sök & filter & sortering
-        filter_row = QHBoxLayout()
+        from ui.responsive import WrapLayout
 
-        filter_row.addWidget(QLabel("🔍 Sök:"))
+        # Sök & filter & sortering – wrapping så att inget trycks ihop när
+        # fönstret är smalt. Etiketterna får egen minsta bredd.
+        def _label(text: str) -> QLabel:
+            widget = QLabel(text)
+            widget.setMinimumWidth(widget.sizeHint().width() + 4)
+            return widget
+
+        filter_row = WrapLayout()
+        filter_row.setSpacing(8)
+
+        filter_row.addWidget(_label("🔍 Sök:"))
         self._search = QLineEdit()
-        self._search.setPlaceholderText("Sök kontakt…")
+        self._search.setPlaceholderText("Sök namn, e-post eller företag…")
+        self._search.setMinimumWidth(240)
+        self._search.setMinimumHeight(32)
+        self._search.setClearButtonEnabled(True)
+        self._search.setToolTip("Sök i namn, e-post och företag")
         self._search.textChanged.connect(self.refresh_list)
-        filter_row.addWidget(self._search, stretch=1)
+        filter_row.addWidget(self._search)
 
-        filter_row.addWidget(QLabel("📁 Kategori:"))
+        filter_row.addWidget(_label("📁 Kategori:"))
         self._group_cb = QComboBox()
         self._group_cb.addItem("(Alla)")
+        self._group_cb.setMinimumWidth(150)
+        self._group_cb.setMinimumHeight(32)
+        self._group_cb.setToolTip("Visa bara kontakter i en kategori")
         self._group_cb.currentTextChanged.connect(self.refresh_list)
         filter_row.addWidget(self._group_cb)
 
         # (v4.5) Språkfilter – knyter an till språk per kontakt (SV/EN)
-        filter_row.addWidget(QLabel("🌐 Språk:"))
+        filter_row.addWidget(_label("🌐 Språk:"))
         self._lang_filter_cb = QComboBox()
         self._lang_filter_cb.addItem("(Alla)")
         self._lang_filter_cb.addItem("🇸🇪 SV")
         self._lang_filter_cb.addItem("🇬🇧 EN")
+        self._lang_filter_cb.setMinimumWidth(110)
+        self._lang_filter_cb.setMinimumHeight(32)
+        self._lang_filter_cb.setToolTip("Visa bara SV- eller EN-kontakter")
         self._lang_filter_cb.currentTextChanged.connect(self.refresh_list)
         filter_row.addWidget(self._lang_filter_cb)
 
-        filter_row.addWidget(QLabel("↕ Sortera:"))
+        filter_row.addWidget(_label("↕ Sortera:"))
         self._sort_cb = QComboBox()
         self._sort_cb.addItems([
             "Namn (A-Ö)",
@@ -1235,11 +1289,15 @@ class ContactsTab(QWidget):
             "Språk (SV först)",
             "Språk (EN först)",
         ])
+        self._sort_cb.setMinimumWidth(160)
+        self._sort_cb.setMinimumHeight(32)
+        self._sort_cb.setToolTip("Sorteringsordning i listan")
         self._sort_cb.currentTextChanged.connect(self.refresh_list)
         filter_row.addWidget(self._sort_cb)
 
-        btn_refresh = QPushButton("🔄")
-        btn_refresh.setFixedWidth(36)
+        btn_refresh = QPushButton("🔄 Uppdatera")
+        btn_refresh.setMinimumHeight(32)
+        btn_refresh.setToolTip("Läs om adressboken från disken")
         btn_refresh.clicked.connect(self.reload)
         filter_row.addWidget(btn_refresh)
 
@@ -1254,7 +1312,15 @@ class ContactsTab(QWidget):
             "👤 Namn", "📧 E-post", "🏢 Företag", "🌐 Språk", "📁 Kategorier",
         ])
         self._tree.setAlternatingRowColors(True)
+        # Högre rader: namn, e-post och företag ska gå att läsa utan att
+        # raderna känns ihopklämda (2026-11-24).
         self._tree.setUniformRowHeights(True)
+        self._tree.setIconSize(QSize(22, 22))
+        self._tree.setMinimumHeight(220)
+        try:
+            self._tree.setStyleSheet("QTreeWidget::item { padding: 6px 4px; }")
+        except Exception:
+            pass
         self._tree.setTextElideMode(Qt.TextElideMode.ElideRight)
         self._tree.setHorizontalScrollMode(
             QAbstractItemView.ScrollMode.ScrollPerPixel
@@ -1291,7 +1357,8 @@ class ContactsTab(QWidget):
 
         info_box = QGroupBox("Åtgärder")
         info_layout = QVBoxLayout(info_box)
-        info_layout.setSpacing(8)
+        info_layout.setContentsMargins(12, 10, 12, 10)
+        info_layout.setSpacing(10)
 
         from ui.responsive import WrapLayout
         crud_row = WrapLayout()
@@ -1305,6 +1372,7 @@ class ContactsTab(QWidget):
         ]:
             button = QPushButton(text)
             button.setProperty("cssClass", css_class)
+            button.setMinimumHeight(32)
             button.clicked.connect(callback)
             crud_row.addWidget(button)
         crud_row.addStretch()
