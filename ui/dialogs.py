@@ -108,6 +108,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+try:
+    from core.i18n import tr
+except Exception:  # pragma: no cover - i18n är alltid med i release
+    def tr(key: str, **kwargs: Any) -> str:  # type: ignore[no-redef]
+        return kwargs.get("default", key)
+
 # local
 from ui.styles import StyleEngine, get_colors
 from ui.responsive import WrapLayout
@@ -596,6 +602,121 @@ class ProgressDialog(QDialog):
 
     def close(self) -> None:  # type: ignore[override]
         QTimer.singleShot(0, self.accept)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# UpdateFailureDialog
+# ═══════════════════════════════════════════════════════════════════════════
+
+class UpdateFailureDialog(QDialog):
+    """Fel vid uppdatering – kort besked, hela texten bakom "Visa detaljer".
+
+    Bakgrund: felet visades tidigare i en ``QMessageBox`` där den långa
+    tekniska raden klipptes mitt i ett ord ("logg/errorsställd"). Användaren
+    kunde varken läsa eller kopiera felet. Här får den korta förklaringen
+    plats, och den fullständiga texten ligger i ett skrollbart fält som går
+    att kopiera – utan att dialogen blir stor.
+    """
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        details: str = "",
+        theme_engine: Optional[StyleEngine] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._style = theme_engine
+        self._details = str(details or "")
+        self.setWindowTitle(tr("update.failed_title"))
+        self.setModal(True)
+        self.setMinimumWidth(520)
+        self.setMinimumHeight(300)
+        self.resize(640, 420)
+        self._build_ui()
+
+    def _c(self) -> Dict[str, str]:
+        if self._style and hasattr(self._style, "get_colors"):
+            return self._style.get_colors()
+        return get_colors("dark")
+
+    def _build_ui(self) -> None:
+        c = self._c()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+
+        heading = QLabel(tr("update.failed_title"))
+        heading.setStyleSheet("font-size: 13pt; font-weight: 700;")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+
+        summary = QLabel(tr("update.failed_short"))
+        summary.setWordWrap(True)
+        summary.setMinimumWidth(420)
+        layout.addWidget(summary)
+
+        # Den tekniska texten – alltid läsbar, alltid kopierbar, aldrig klippt.
+        self._details_view = QPlainTextEdit()
+        self._details_view.setReadOnly(True)
+        self._details_view.setPlainText(self._details or "–")
+        self._details_view.setMinimumHeight(120)
+        self._details_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self._details_view.setVisible(False)
+        layout.addWidget(self._details_view, stretch=1)
+
+        hint = QLabel(tr("update.details_hint"))
+        hint.setProperty("cssClass", "muted")
+        hint.setWordWrap(True)
+        hint.setVisible(False)
+        layout.addWidget(hint)
+
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(10)
+        self._btn_details = QPushButton(tr("update.show_details"))
+        self._btn_details.setMinimumHeight(34)
+        self._btn_details.setMinimumWidth(150)
+        self._btn_details.clicked.connect(
+            lambda: self._toggle_details(hint)
+        )
+        buttons.addWidget(self._btn_details)
+        buttons.addStretch(1)
+
+        btn_copy = QPushButton(tr("update.copy_details"))
+        btn_copy.setMinimumHeight(34)
+        btn_copy.setMinimumWidth(110)
+        btn_copy.clicked.connect(self._copy_details)
+        buttons.addWidget(btn_copy)
+
+        btn_close = QPushButton(tr("update.close"))
+        btn_close.setMinimumHeight(34)
+        btn_close.setMinimumWidth(110)
+        btn_close.setDefault(True)
+        btn_close.clicked.connect(self.accept)
+        buttons.addWidget(btn_close)
+        layout.addLayout(buttons)
+
+        # Färg bara om temat är känt – annars är Qt:s egen stil bättre.
+        if c.get("warning"):
+            heading.setStyleSheet(
+                f"font-size: 13pt; font-weight: 700; color: {c['warning']};"
+            )
+
+    def _toggle_details(self, hint: QLabel) -> None:
+        visible = not self._details_view.isVisible()
+        self._details_view.setVisible(visible)
+        hint.setVisible(visible)
+        if visible:
+            self._details_view.setFocus()
+
+    def _copy_details(self) -> None:
+        QApplication.clipboard().setText(self._details or "")
+        self._btn_details.setText(tr("update.show_details"))
+
+    def details_text(self) -> str:
+        """Hela feltexten (används av testerna)."""
+        return self._details
 
 
 # ═══════════════════════════════════════════════════════════════════════════

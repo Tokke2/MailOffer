@@ -235,13 +235,44 @@ def restore_contents(base_dir: Path, captured: dict) -> List[str]:
     return failures
 
 
+# Filer som appen skriver i hela tiden, även medan en uppdatering pågår.
+# De får aldrig räknas som "uppdateringen rörde användardata" – det var
+# precis den fällan som fick uppdateraren att rulla tillbaka en fullt giltig
+# installation: loggningen skrev en rad i logs/errors.log under kopieringen,
+# jämförelsen såg en ändrad fil och allt återställdes.
+NOISY_PREFIXES = (
+    "logs/",
+    ".data/pre_update_backups/",
+)
+NOISY_SUFFIXES = (
+    ".log",
+    ".lock",
+    ".tmp",
+    ".pid",
+)
+
+
+def is_noisy_path(relative: str) -> bool:
+    """Sant för loggar, lås och temporärfiler som ändras av ren drift."""
+    text = str(relative or "").replace("\\", "/").lower()
+    if any(text.startswith(prefix) for prefix in NOISY_PREFIXES):
+        return True
+    return any(text.endswith(suffix) for suffix in NOISY_SUFFIXES)
+
+
 def changed_paths(before: dict, after: dict) -> List[str]:
-    """Sökvägar som ändrades, försvann eller tillkom mellan två bilder."""
-    changed = [key for key in sorted(before) if after.get(key) != before.get(key)]
-    created = [key for key in sorted(after) if key not in before]
+    """Sökvägar som ändrades, försvann eller tillkom mellan två bilder.
+
+    Loggar, låsfiler och temporärfiler undantas: appen skriver dem under
+    tiden uppdateringen körs, och de säger ingenting om användarens data.
+    """
+    changed = [
+        key
+        for key in sorted(before)
+        if after.get(key) != before.get(key) and not is_noisy_path(key)
+    ]
     # Bara *ändrade* och *borttagna* filer räknas: appen får själv skapa ny
     # data i de skyddade mapparna, men aldrig röra det som redan finns.
-    del created
     return changed
 
 
@@ -254,6 +285,9 @@ __all__ = [
     "app_config_dirs",
     "capture_contents",
     "changed_paths",
+    "is_noisy_path",
+    "NOISY_PREFIXES",
+    "NOISY_SUFFIXES",
     "is_user_data",
     "protected_paths",
     "restore_contents",

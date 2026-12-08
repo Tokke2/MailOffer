@@ -420,10 +420,11 @@ except Exception:  # pragma: no cover
     PreviewTab = None  # type: ignore[assignment]
 
 try:
-    from ui.dialogs import SendConfirmDialog, DeliverabilityGuideDialog
+    from ui.dialogs import SendConfirmDialog, DeliverabilityGuideDialog, UpdateFailureDialog
 except Exception:  # pragma: no cover
     SendConfirmDialog = None  # type: ignore[assignment]
     DeliverabilityGuideDialog = None  # type: ignore[assignment]
+    UpdateFailureDialog = None  # type: ignore[assignment]
 
 try:
     from script.recipients import (
@@ -2416,6 +2417,27 @@ class MainWindow(QMainWindow):
                 pass
             self._update_progress = None
 
+    def _show_update_failure(self, details: str) -> None:
+        """Visa uppdateringsfelet läsbart i stället för en avklippt QMessageBox.
+
+        Den tekniska raden kan vara lång (t.ex. en lista med filnamn) och
+        klipptes tidigare mitt i ett ord. Nu visas en kort förklaring först
+        och hela texten bakom "Visa detaljer", där den också går att kopiera.
+        """
+        text = str(details or "").strip()
+        log.error("Uppdateringen misslyckades: %s", text[:500])
+        try:
+            dialog = UpdateFailureDialog(
+                self, details=text, theme_engine=getattr(self, "_style", None)
+            )
+            dialog.exec()
+        except Exception:
+            # Sista utväg: hellre en enkel ruta än ingen information alls.
+            log.debug("Kunde inte visa uppdateringsfelet grafiskt", exc_info=True)
+            QMessageBox.warning(
+                self, tr("update.failed_title"), f"{tr('update.failed_short')}\n\n{text}"
+            )
+
     def _on_update_installed(self, result: Any) -> None:
         self._update_install_active = False
         self._close_update_progress()
@@ -2435,14 +2457,7 @@ class MainWindow(QMainWindow):
                     tr("update.install_failed", error=err_text), "warning"
                 )
                 return
-            QMessageBox.warning(
-                self,
-                tr("update.title"),
-                tr(
-                    "update.install_failed",
-                    error=err_text,
-                ),
-            )
+            self._show_update_failure(err_text)
             return
         self._pending_update_info = None
         self._refresh_pending_update_banner()
