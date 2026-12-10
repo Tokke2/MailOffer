@@ -460,23 +460,29 @@ def upload_release_assets(
         staged.append((path.name, new_id))
         uploaded.append(path.name)
 
+    # Alla id:n som hör till de filer vi just hanterade är "färska". Ett id
+    # på 0 betyder att filen redan låg uppe (422 already_exists) – då är det
+    # BEFINTLIGA id:t det giltiga, och det får aldrig raderas. Missades det
+    # här försvann manifestet och releasen stod utan checksummor.
+    handled_ids = {by_name[name] for name, _ in staged if name in by_name}
+    handled_ids |= {new_id for _, new_id in staged if new_id}
+
     # Först när allt ligger uppe tas de gamla filerna bort.
     for name, new_id in staged:
         old_id = by_name.get(name)
-        if old_id and old_id != new_id:
+        if old_id and new_id and old_id != new_id:
             try:
                 caller("DELETE", f"repos/{repo}/releases/assets/{old_id}", None)
             except Exception:
                 pass
     if prune_stale_zips:
         keep = {Path(path).name for path in paths}
-        fresh_ids = {new_id for _, new_id in staged if new_id}
         for asset in assets:
             name = str(asset.get("name") or "")
             asset_id = asset.get("id")
             if not name.lower().endswith(".zip") or name in keep or not asset_id:
                 continue
-            if int(asset_id) in fresh_ids:
+            if int(asset_id) in handled_ids:
                 continue
             try:
                 caller("DELETE", f"repos/{repo}/releases/assets/{int(asset_id)}", None)

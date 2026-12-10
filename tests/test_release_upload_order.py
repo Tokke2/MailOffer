@@ -129,6 +129,37 @@ class UploadOrderTests(unittest.TestCase):
             self.assertIn("return int(", source)
             self.assertIn('"id"', source)
 
+    def test_manifest_that_already_exists_is_never_deleted(self) -> None:
+        """422 already_exists → id 0 → det BEFINTLIGA id:t får inte raderas.
+
+        Verkligt fel (BUILD 2026102401): manifestet låg redan uppe, fick id 0
+        och raderades som "gammal fil". Releasen stod då utan checksummor.
+        """
+        def uploader(token, repo, release_id, path):
+            return 0  # filen fanns redan
+
+        caller = FakeCaller(
+            existing=[
+                {"name": "RELEASE-MANIFEST.json", "id": 900},
+                {"name": "MailOffer-2026102400.zip", "id": 901},
+            ]
+        )
+        self._run(caller, uploader)
+        deletes = " ".join(caller.deletes())
+        self.assertNotIn("900", deletes, "manifestet raderades")
+        self.assertIn("901", deletes, "det gamla zip-paketet ska städas bort")
+
+    def test_fresh_zip_is_kept(self) -> None:
+        """Det nyss uppladdade paketet får inte städas bort som 'gammalt'."""
+        def uploader(token, repo, release_id, path):
+            return 777
+
+        caller = FakeCaller(existing=[{"name": "MailOffer-2026102399.zip", "id": 555}])
+        self._run(caller, uploader)
+        deletes = " ".join(caller.deletes())
+        self.assertNotIn("777", deletes)
+        self.assertIn("555", deletes)
+
     def test_only_stale_zips_are_pruned(self) -> None:
         def uploader(token, repo, release_id, path):
             return 500
