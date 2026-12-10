@@ -164,7 +164,7 @@ Programmet ska vara enkelt, färgglatt och guidat – användaren ska inte behö
 | 3 | ui/main_window.py | v3.6 → v4.0 PyQt6 → v4.9 |
 | 4 | ui/tray.py | v3.2 pystray → v4.0 QSystemTrayIcon → v4.4 |
 | 5 | ui/dialogs.py | v3.4 → v4.0 PyQt6 → v4.6 |
-| 6 | ui/editors.py | v3.3 → v4.0 PyQt6 → v4.2 |
+| 6 | ~~ui/editors.py~~ | **borttagen** (död kod, dubblerad SendConfirmDialog) |
 | 7 | ui/preview.py | v3.4 → v4.0 PyQt6 → v4.3 |
 | 8 | script/recipients.py | v3.8 → v4.0 PyQt6 → v5.4 |
 | 9 | script/contacts_ui.py | v3.4 → v4.0 PyQt6 → v4.3 |
@@ -210,7 +210,6 @@ Email/
 │   ├── __init__.py
 │   ├── main_window.py                ← v5.5 (engelska automatiskt, ingen knapp)
 │   ├── dialogs.py                    ← v4.9 (språkfördelning i bekräftelsen)
-│   ├── editors.py                    ← v4.2
 │   ├── preview.py                    ← v4.3
 │   ├── styles.py                     ← v1.3
 │   ├── tray.py                       ← v4.5 (app-ikon + status-badge)
@@ -1163,7 +1162,7 @@ men ändringar ska alltid följa: uppdatera spec → skriv kod → testa → ver
 | ui/main_window.py | v5.6 | ✅ STABIL + testad (engelska automatiskt + muskjul + glastyp Vindruta) |
 | ui/wheel_guard.py | v1.0 | ✅ STABIL + testad (mushjul skrollar sidan, ändrar ej fält) |
 | ui/dialogs.py | v4.9 | ✅ STABIL + testad (checkbox + guide + språkfördelning) |
-| ui/editors.py | v4.2 | ✅ STABIL + testad |
+| ~~ui/editors.py~~ | — | **borttagen 2026-11-24** (död kod) |
 | ui/preview.py | v4.3 | ✅ STABIL + testad |
 | ui/styles.py | v1.3 | ✅ STABIL + testad |
 | ui/tray.py | v4.5 | ✅ STABIL + testad (app-ikon + status-badge) |

@@ -988,7 +988,7 @@ class SendWorker(QThread):
                     elif "english_replacements" in signature.parameters:
                         kwargs["english_replacements"] = replacements_en
                 except Exception:
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
 
             from core.send_diagnostics import audit_dns
             self.progress.emit(0, 1, 'Kontrollerar avsändardomänens DNS (SPF/DMARC/DKIM)…')
@@ -1565,7 +1565,7 @@ class MainWindow(QMainWindow):
             try:
                 act.setIcon(action_icon(kind, color_hex=color, size=16))
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
         hero_lbl = getattr(self, "_hero_logo_label", None)
         if isinstance(hero_lbl, QLabel):
             try:
@@ -1576,7 +1576,7 @@ class MainWindow(QMainWindow):
                 if px is not None and not px.isNull():
                     hero_lbl.setPixmap(px)
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
     def _build_view_menu(self) -> None:
         self._view_menu.clear()
@@ -1726,7 +1726,7 @@ class MainWindow(QMainWindow):
             if scroll is not None and hasattr(scroll, "ensureWidgetVisible"):
                 scroll.ensureWidgetVisible(widget)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         try:
             candidates = widget.findChildren(QWidget)
             target = next((child for child in candidates if child.isEnabled()
@@ -1734,7 +1734,7 @@ class MainWindow(QMainWindow):
                            and child.focusPolicy() & Qt.FocusPolicy.TabFocus), widget)
             target.setFocus(Qt.FocusReason.ShortcutFocusReason)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _focus_contact_search(self) -> None:
         self.select_tab("contacts")
@@ -1748,7 +1748,7 @@ class MainWindow(QMainWindow):
                 line.setFocus()
                 line.selectAll()
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
     def _quit_app(self) -> None:
         if self._tray_ref is not None and hasattr(self._tray_ref, "_do_quit"):
@@ -2114,7 +2114,7 @@ class MainWindow(QMainWindow):
             while QApplication.overrideCursor() is not None:
                 QApplication.restoreOverrideCursor()
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _save_release_fingerprint(self, fingerprint: object, commit_sha: str = "") -> None:
         """Kom ihåg vilken release (fingeravtryck) som är installerad."""
@@ -2422,7 +2422,7 @@ class MainWindow(QMainWindow):
             try:
                 self._update_progress.close()
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
             self._update_progress = None
 
     def _show_update_failure(self, details: str) -> None:
@@ -2493,7 +2493,7 @@ class MainWindow(QMainWindow):
                     QTimer.singleShot(100, self._finish_update_restart)
                     return
             except RuntimeError:
-                pass  # deleteLater already ran after the thread finished
+                log.debug("undantag ignorerat", exc_info=True)
             self._completed_update_worker = None
         if (self._worker is not None and self._worker.isRunning()) or QApplication.activeModalWidget() is not None:
             QTimer.singleShot(5000, self._finish_update_restart)
@@ -2700,7 +2700,7 @@ class MainWindow(QMainWindow):
             try:
                 self._draft_path().unlink(missing_ok=True)
             except OSError:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
     def _autosave_draft(self):
         """Tyst autosparning – och EN fråga om ett sparat utkast finns.
@@ -2937,11 +2937,11 @@ class MainWindow(QMainWindow):
         try:
             self._close_update_progress()
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         try:
             self.hide()
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         log.info("Omstart begärd (EMAILAPP_RELAUNCH=1) – avslutar instansen.")
         app.exit(0)
 
@@ -2957,7 +2957,7 @@ class MainWindow(QMainWindow):
             if mark is not None and not mark.isNull():
                 box.setIconPixmap(mark)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         box.setText(
             tr("about.text", version=APP_VERSION, repo_url=GITHUB_REPO_URL)
         )
@@ -4383,7 +4383,7 @@ class MainWindow(QMainWindow):
             from ui.screen_fit import fit_dialog_to_screen
             fit_dialog_to_screen(dialog, fraction=0.94, min_width=720, min_height=480)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
         layout = QVBoxLayout(dialog)
         info = QLabel(
@@ -4882,7 +4882,7 @@ class MainWindow(QMainWindow):
                 try:
                     widget.setVisible(show)
                 except Exception:
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
         self._update_ph_status()
 
     def _toggle_recipient_lang(
@@ -5181,7 +5181,7 @@ class MainWindow(QMainWindow):
             order = [header.logicalIndex(v) for v in range(header.count())]
             self.settings.set(key, order)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _restore_header_order(self, header: QHeaderView, key: str) -> None:
         try:
@@ -5195,7 +5195,7 @@ class MainWindow(QMainWindow):
                 if cur_visual != target_visual:
                     header.moveSection(cur_visual, target_visual)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _contacts_tab_add_to(self, emails: List[str], target: str) -> None:
         """Callback från ContactsTab för att lägga markerade i To/Bcc."""
@@ -8268,7 +8268,7 @@ class MainWindow(QMainWindow):
             icon_kind = "theme_light" if str(mode).strip().lower() == "dark" else "theme_dark"
             btn.setIcon(action_icon(icon_kind, "#FFFFFF", 18))
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _on_theme_button_clicked(self) -> None:
         """Ett klick: växla ljust ↔ mörkt (StyleEngine.toggle)."""
@@ -8279,7 +8279,7 @@ class MainWindow(QMainWindow):
             try:
                 current = str(self._style.get_theme())
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
             self._set_theme("light" if current == "dark" else "dark")
             self._update_theme_button()
             return
@@ -8288,7 +8288,7 @@ class MainWindow(QMainWindow):
         try:
             mode = str(self._style.get_theme())
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         label = "Mörkt" if str(mode).lower() == "dark" else "Ljust"
         self._status(f"🎨 {label} tema", "success")
 
@@ -8669,7 +8669,7 @@ class MainWindow(QMainWindow):
                         button.setText("⏳ Förbereder / skickar…")
                     button.setEnabled(bool(enabled))
                 except Exception:
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
 
     def _release_send_lock(self) -> None:
         worker = self._worker
@@ -9012,7 +9012,7 @@ class MainWindow(QMainWindow):
                 try:
                     widget.blockSignals(False)
                 except Exception:
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
 
         # (v5.6) Dropdown-placeholders återställs till första alternativet
         # – glastyp (::ruta::) ska vara FÖRINSTÄLLD på "Vindruta" efter
@@ -9036,7 +9036,7 @@ class MainWindow(QMainWindow):
                 try:
                     widget.blockSignals(False)
                 except Exception:
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
         if default_values:
             self.settings.set("replacements_values", default_values)
 
@@ -9301,7 +9301,7 @@ class MainWindow(QMainWindow):
             try:
                 self.save_geometry()
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
             event.accept()
             return
         if self.settings.get("close_to_tray", True):

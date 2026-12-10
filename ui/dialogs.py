@@ -1138,14 +1138,14 @@ class SettingsDialog(QDialog):
                 try:
                     values[int_key] = int(values[int_key])
                 except (ValueError, TypeError):
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
 
         for float_key in ("delay_between_batches",):
             if float_key in values:
                 try:
                     values[float_key] = float(values[float_key])
                 except (ValueError, TypeError):
-                    pass
+                    log.debug("undantag ignorerat", exc_info=True)
 
         return values
 

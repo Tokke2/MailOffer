@@ -1,6 +1,10 @@
 """Width-aware Qt layouts: keep complete button captions at large font sizes."""
+import logging
+
 from PyQt6.QtCore import QRect, QSize, Qt
 from PyQt6.QtWidgets import QLayout
+
+log = logging.getLogger(__name__)
 
 
 class WrapLayout(QLayout):
@@ -27,7 +31,7 @@ class WrapLayout(QLayout):
             while getattr(self, "_items", None):
                 self.takeAt(0)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def addStretch(self, *args):
         pass  # wrapping rows do not use expanding spacers

@@ -260,6 +260,33 @@ def is_noisy_path(relative: str) -> bool:
     return any(text.endswith(suffix) for suffix in NOISY_SUFFIXES)
 
 
+def is_noisy_change(relative: str, before, after) -> bool:
+    """Bara *tillväxt* i en logg är ofarlig drift – allt annat ska granskas.
+
+    ``is_noisy_path`` undantar hela ``logs/``. Det var nödvändigt (appen skriver
+    i loggen medan uppdateringen kopierar filer), men det gjorde skyddet för
+    trubbigt: om en logg *krymper*, byts ut eller försvinner kan det betyda att
+    uppdateraren skrev över något den inte skulle. Här skiljer vi på:
+    * loggen blev större eller ny       → ofarlig drift
+    * loggen blev mindre, ändrad trots samma storlek, eller borta → granska
+    """
+    if not is_noisy_path(relative):
+        return False
+    # Lås- och temporärfiler lever sitt eget liv och försvinner hela tiden.
+    text = str(relative or "").replace("\\", "/").lower()
+    if any(text.endswith(suffix) for suffix in (".lock", ".tmp", ".pid")):
+        return True
+    if before is None:
+        return True  # ny fil – appen får skapa egen data
+    if after is None:
+        return False  # borta – det ska granskas
+    try:
+        size_before, size_after = int(before[0]), int(after[0])
+    except (TypeError, ValueError, IndexError):
+        return False
+    return size_after >= size_before
+
+
 def changed_paths(before: dict, after: dict) -> List[str]:
     """Sökvägar som ändrades, försvann eller tillkom mellan två bilder.
 
@@ -269,7 +296,8 @@ def changed_paths(before: dict, after: dict) -> List[str]:
     changed = [
         key
         for key in sorted(before)
-        if after.get(key) != before.get(key) and not is_noisy_path(key)
+        if after.get(key) != before.get(key)
+        and not is_noisy_change(key, before.get(key), after.get(key))
     ]
     # Bara *ändrade* och *borttagna* filer räknas: appen får själv skapa ny
     # data i de skyddade mapparna, men aldrig röra det som redan finns.
@@ -286,6 +314,7 @@ __all__ = [
     "capture_contents",
     "changed_paths",
     "is_noisy_path",
+    "is_noisy_change",
     "NOISY_PREFIXES",
     "NOISY_SUFFIXES",
     "is_user_data",

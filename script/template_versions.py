@@ -157,7 +157,7 @@ def snapshot_template_version(
             if temp.exists():
                 temp.unlink()
         except OSError:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     prune_template_versions(template_path, keep=keep)
     log.info("Mallversion sparad: %s -> %s", template_path.name, target.name)
@@ -207,7 +207,7 @@ def restore_template_version(
             if temp.exists():
                 temp.unlink()
         except OSError:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
     log.info("Mall återställd: %s <- %s", template_path.name, version_path.name)
     return template_path
 

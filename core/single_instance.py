@@ -125,10 +125,16 @@ class SingleInstance:
 
     @staticmethod
     def _sanitize_name(value: str) -> str:
+        """Gör appnamnet till ett säkert filnamn (aldrig sökvägskomponenter)."""
         sanitized = "".join(
             ch if ch.isalnum() or ch in "-_." else "_" for ch in value
         )
-        return sanitized or "EmailApp"
+        # ".." får inte överleva: namnet ska bli en fil i temp-mappen, inte en
+        # relativ sökväg. Punktar i övrigt är ofarliga.
+        while ".." in sanitized:
+            sanitized = sanitized.replace("..", "_")
+        sanitized = sanitized.strip("._") or "EmailApp"
+        return sanitized
 
     @property
     def acquired(self) -> bool:

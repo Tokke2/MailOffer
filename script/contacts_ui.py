@@ -977,7 +977,7 @@ class _ContactEditDialog(QDialog):
             idx = self._lang_combo.findData(contact.language)
             self._lang_combo.setCurrentIndex(idx if idx >= 0 else 0)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         for category, checkbox in self._checks.items():
             checkbox.setChecked(category in contact.categories)
 
@@ -1320,7 +1320,7 @@ class ContactsTab(QWidget):
         try:
             self._tree.setStyleSheet("QTreeWidget::item { padding: 6px 4px; }")
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         self._tree.setTextElideMode(Qt.TextElideMode.ElideRight)
         self._tree.setHorizontalScrollMode(
             QAbstractItemView.ScrollMode.ScrollPerPixel
@@ -2166,7 +2166,7 @@ class ContactsTab(QWidget):
         try:
             self._summary.setText(f"📄 Kontaktlistan sparades: {target}")
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
         QMessageBox.information(
             self, "📄 Exportera PDF", f"Kontaktlistan sparades:\n{target}"
         )

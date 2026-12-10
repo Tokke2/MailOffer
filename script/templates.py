@@ -528,7 +528,7 @@ def _build_signature(directory: Path) -> tuple:
                 entries.append((name, stat.st_size))
                 max_mtime = max(max_mtime, stat.st_mtime)
     except OSError:
-        pass
+        log.debug("undantag ignorerat", exc_info=True)
     return (len(entries), max_mtime, tuple(sorted(entries)))
 
 

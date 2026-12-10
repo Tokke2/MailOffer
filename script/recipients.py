@@ -254,7 +254,7 @@ class _StoreAdapter:
             if hasattr(self._store, "categories"):
                 return set(self._store.categories())
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
         result: Set[str] = set()
         for contact in self.all():
@@ -359,12 +359,12 @@ class _StoreAdapter:
             try:
                 return Contact.from_dict(raw.to_dict())
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
         if isinstance(raw, dict):
             try:
                 return Contact.from_dict(raw)
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
         try:
             return Contact(
                 email=getattr(raw, "email", ""),
@@ -633,7 +633,7 @@ class ContactStore:
                     {"count": len(self._contacts), "action": action},
                 )
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -809,7 +809,7 @@ class RecipientStore:
                     },
                 )
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1094,7 +1094,7 @@ class AddressBookDialog(QDialog):
             from ui.screen_fit import fit_dialog_to_screen
             fit_dialog_to_screen(self, fraction=0.94, min_width=760, min_height=520)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _c(self) -> Dict[str, str]:
         if self._style:
@@ -2042,7 +2042,7 @@ class RecipientsTab(QWidget):
                     self, "Kopierat", f"✅ {len(items)} adresser kopierade."
                 )
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
     # ── Fil-import ────────────────────────────────────────────────
     def _refresh_file_combo(self) -> None:
@@ -2060,7 +2060,7 @@ class RecipientsTab(QWidget):
             if current in files:
                 self._file_cb.setCurrentText(current)
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _import(self, target: str) -> None:
         filename = self._file_cb.currentText()
@@ -2201,7 +2201,7 @@ class RecipientsTab(QWidget):
                     {"bcc_count": len(self._store.get_bcc_list())},
                 )
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
         return count
 
     def set_address_dir(self, path: Path) -> None:

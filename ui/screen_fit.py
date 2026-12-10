@@ -1,4 +1,5 @@
 """Keep application windows reachable in Qt logical pixels (DPI-aware)."""
+import logging
 import weakref
 
 from PyQt6.QtCore import QObject, QEvent, QTimer, QRect, Qt
@@ -8,6 +9,8 @@ from PyQt6.QtWidgets import (
     QWizard, QMessageBox, QScrollArea, QVBoxLayout, QLayout, QFormLayout,
     QLabel, QTableView, QTreeView,
 )
+
+log = logging.getLogger(__name__)
 
 
 def bounded_geometry(rect, available, margin=12):
@@ -264,7 +267,7 @@ def fit_window(window, available=None):
         try:
             refresh_dpi()
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
     adapt_form_rows(window)
     adapt_tables(window)
     adapt_trees(window)
@@ -333,7 +336,7 @@ class ScreenFitController(QObject):
                 timer.stop()
                 timer.deleteLater()
             except RuntimeError:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
     def _connect_window_screen(self, window):
         try:
@@ -345,7 +348,7 @@ class ScreenFitController(QObject):
                 )
                 window._screen_fit_connected = True
         except RuntimeError:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
     def _screen_added(self, screen):
         screen.availableGeometryChanged.connect(lambda rect: self.refit_all())
@@ -388,7 +391,7 @@ class ScreenFitController(QObject):
             try:
                 timer.deleteLater()
             except RuntimeError:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
             target = reference()
             if target is None:
                 return
@@ -398,7 +401,7 @@ class ScreenFitController(QObject):
                 fit_window(target)
                 self._connect_window_screen(target)
             except RuntimeError:
-                pass  # transient dialog was deleted before the queued callback
+                log.debug("undantag ignorerat", exc_info=True)
 
         timer.timeout.connect(run)
         timer.start(60)
@@ -413,7 +416,7 @@ class ScreenFitController(QObject):
                     self._connect_window_screen(watched)
                     self.schedule(watched)
             except RuntimeError:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
         elif etype in (
             QEvent.Type.Resize,
             QEvent.Type.FontChange,
@@ -423,7 +426,7 @@ class ScreenFitController(QObject):
                 if watched.isVisible() and watched.isWindow():
                     self.schedule(watched)
             except RuntimeError:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
         return False
 
 

@@ -399,7 +399,7 @@ class SystemTray:
                 act_smtp.setIcon(action_icon("shield", "#16A34A", 16))
                 act_quit.setIcon(action_icon("quit", "#DC2626", 16))
         except Exception:
-            pass
+            log.debug("undantag ignorerat", exc_info=True)
 
         # Håll starka Python-referenser så att PyQt6 aldrig kan frigöra QAction-wrappers
         self._menu_actions = (
@@ -552,7 +552,7 @@ class SystemTray:
                         ),
                     )
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
             if not getattr(main_window, "_publishes_window_shown", False):
                 self._bus.publish("ui.window_shown", {})
         except Exception:
@@ -645,7 +645,7 @@ class SystemTray:
             try:
                 self._app.quit()
             except Exception:
-                pass
+                log.debug("undantag ignorerat", exc_info=True)
 
     # ─────────────────────────────────────────────────────────────────
     # FALLBACK
