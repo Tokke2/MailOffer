@@ -28,10 +28,17 @@ import check_suggestions_status as checker  # noqa: E402
 
 class SuggestionCheckerTests(unittest.TestCase):
     def test_tool_does_not_search_its_own_source(self) -> None:
-        """Annars hittar sökningen sina egna signatursträngar."""
+        """Annars hittar sökningen sina egna signatursträngar.
+
+        Signaturerna *får* förstås finnas i den riktiga källkoden – det är
+        hela poängen. Det som inte får hända är att verktygets egen fil
+        ingår i sökningen, för då räcker det med att signaturen står i
+        SUGGESTIONS-tabellen för att förslaget ska se byggt ut.
+        """
         text = checker._source_text()
-        self.assertNotIn("_attachment_size_label", text)
-        self.assertNotIn("_subject_suggestions", text)
+        own_marker = "SUGGESTIONS: dict[str, tuple[str, list[str]]]"
+        self.assertIn(own_marker, Path(checker.__file__).read_text(encoding="utf-8"))
+        self.assertNotIn(own_marker, text, "verktygets egen källkod ingår i sökningen")
 
     def test_self_path_is_excluded(self) -> None:
         self.assertEqual(checker.SELF, Path(checker.__file__).resolve())

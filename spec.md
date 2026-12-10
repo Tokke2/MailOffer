@@ -173,6 +173,11 @@ Programmet ska vara enkelt, färgglatt och guidat – användaren ska inte behö
 | 12 | core/settings_manager.py | v20/v21 → v24.3 |
 | 13 | core/recovery_manager.py | v3.2/v3.3 → v3.5 |
 | 14 | core/logger.py | v3.2/v3.3 → v3.5 |
+| 15 | core/undo_slot.py | **NY** (#F24) tidsbegränsat undantag, Qt-fri logik |
+| 16 | core/settings_transfer.py | **NY** (#F38) export/import av inställningar, utan hemligheter |
+| 17 | core/favorite_templates.py | **NY** (#F54) favoritmallar per avsändarprofil |
+| 18 | core/contact_history.py | **NY** (#F58) kontaktens senaste utskick |
+| 19 | core/subject_suggestions.py | **NY** (#F60) ämnesförslag från historiken |
 | 15 | core/event_bus.py | v3.2/v3.3 → v3.5.1 |
 | 16 | core/cache_manager.py | v1.0/v1.1 → v1.2 |
 | 17 | core/email_sender.py | v3.2/v3.3 → v3.7.1 |

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 from core.compose_helpers import duplicate_recipients, contact_duplicate_groups, merge_contact_rows, dropped_local_files
 from core.compose_draft import save_draft, read_draft
+from core.undo_slot import DEFAULT_WINDOW_SECONDS, UndoSlot
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,8 +80,11 @@ class ComposeImprovementTests(unittest.TestCase):
         source = (ROOT / 'script/contacts_ui.py').read_text()
         tree = ast.parse(source)
         classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name in ('Contact', 'ContactStore')]
+        # Namnen som ContactStore refererar till vid körning (annotations
+        # är uppskjutna via __future__, så bara dessa behövs).
         scope = dict(dataclass=dataclass, field=field, Path=Path, threading=threading,
-                     json=json, log=logging.getLogger('contact-test'))
+                     json=json, log=logging.getLogger('contact-test'),
+                     DEFAULT_WINDOW_SECONDS=DEFAULT_WINDOW_SECONDS, UndoSlot=UndoSlot)
         exec(compile(ast.Module(body=classes, type_ignores=[]), '<contact-model>', 'exec', flags=__future__.annotations.compiler_flag), scope)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'contacts.json'

@@ -74,3 +74,24 @@ Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, i
 8. **`#F58` – Kontaktens historik i kontaktredigeringen**: Längst ned i kontaktkortet visas de senaste utskicken till just den adressen med datum och svarstid, så att man ser om leverantören brukar svara innan man skickar en påminnelse.
 9. **`#F59` – Läsbara namn på alla ikonknappar**: Varje knapp som bara visar en symbol (🔄, 📋, ⚙) får ett `accessibleName`, ett verktygstips och en text för skärmläsare, så att appen går att använda med NVDA/Narrator och inte bara med mus.
 10. **`#F60` – Ämnesförslag från tidigare utskick**: När ämnesfältet fokuseras visas de senaste 10 ämnesraderna som förslag, så att en återkommande förfrågan får samma formulering som förra gången utan att skrivas om.
+
+### Status efter BUILD 2026102404 (2026-11-24)
+
+Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar. `tools/check_suggestions_status.py` svarar **14 byggda · 0 öppna**.
+
+| Id | Byggt i | Var |
+|---|---|---|
+| `#F51` | `2026102394` | textskalan i `ui/styles.py` |
+| `#F52` | `2026102403` | sökfält i Inställningar |
+| `#F53` | tidigare | `_update_ph_status` |
+| `#F54` | `2026102404` | `core/favorite_templates.py` + ★ i mallväljaren |
+| `#F55` | `2026102404` | `_attachment_size_label` i Steg 2 |
+| `#F56` | `2026102404` | `_copy_compose_as_text` |
+| `#F57` | `2026102404` | `Contact.note` + kolumn + verktygstips |
+| `#F58` | `2026102404` | `core/contact_history.py` + `_build_history_box` |
+| `#F59` | `2026102404` | `accessibleName`/`Description` på ikonknappar |
+| `#F60` | `2026102404` | `core/subject_suggestions.py` + completer på ämnesfältet |
+| `#F24` | `2026102404` | `core/undo_slot.py` + "↩️ Ångra" i adressboken |
+| `#F38` | `2026102404` | `core/settings_transfer.py` + kort i Inställningar |
+
+Nästa förslagsomgång blir `#F61`–`#F70` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.

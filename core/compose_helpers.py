@@ -34,7 +34,7 @@ def merge_contact_rows(primary, rows):
         for category in [*row.get('categories', []), row.get('group', '')]:
             if category and category not in categories:
                 categories.append(category)
-        for key in ('name', 'company', 'group'):
+        for key in ('name', 'company', 'group', 'note'):
             if not result.get(key) and row.get(key):
                 result[key] = row[key]
     result['categories'] = categories

@@ -150,6 +150,8 @@ from core.email_lists import (
     safe_txt_filename,
 )
 from core.event_bus import EventBus
+from core import contact_history
+from core.undo_slot import DEFAULT_WINDOW_SECONDS, UndoSlot
 from core.addressbook_pin import PinStore
 from core.i18n import tr
 
@@ -218,6 +220,8 @@ class Contact:
     # (v4.4) "sv"/"en" – vilken språkversion kontakten ska få
     language: str = "sv"
     categories: List[str] = field(default_factory=list)
+    # (#F57) Fri anteckning, t.ex. "Ring alltid innan order".
+    note: str = ""
 
     def __post_init__(self) -> None:
         self.email = self.email.strip().lower()
@@ -254,6 +258,9 @@ class Contact:
             data["language"] = "en"
         if self.categories:
             data["categories"] = self.categories
+        # (#F57) Anteckningen sparas bara när den är ifylld.
+        if self.note:
+            data["note"] = self.note
         return data
 
     @classmethod
@@ -269,6 +276,7 @@ class Contact:
             group=group,
             language=data.get("language", "sv"),
             categories=categories,
+            note=str(data.get("note") or ""),
         )
 
     def display_name(self) -> str:
@@ -297,6 +305,10 @@ class ContactStore:
     unified format.
     """
 
+    # (#F24) Hur länge en borttagning kan ångras (logiken bor i core/undo_slot.py
+    # så att den kan testas utan Qt).
+    UNDO_WINDOW_SECONDS = DEFAULT_WINDOW_SECONDS
+
     def __init__(
         self,
         data_path: Path,
@@ -306,6 +318,7 @@ class ContactStore:
         self._data_path = Path(data_path)
         self._bus = event_bus
         self._lock = threading.RLock()
+        self._undo = UndoSlot(self.UNDO_WINDOW_SECONDS)
         self._contacts: Dict[str, Contact] = {}
         # (F42) Administratörens PIN-kod skyddar add/delete. Ingen kod satt
         # = inget skydd, precis som tidigare.
@@ -333,6 +346,32 @@ class ContactStore:
             return _PinStore(base)
         except Exception:  # pragma: no cover - aldrig krascha på PIN-skydd
             return None
+
+    # ── (#F24) Ångra borttagning ────────────────────────────────────────
+    def _remember_undo(self, contact: Contact) -> None:
+        """Kom ihåg senaste borttagningen så att den kan ångras."""
+        self._undo.remember(contact)
+
+    def pending_undo(self) -> Optional[Contact]:
+        """Kontakten som kan ångras just nu, annars None."""
+        return self._undo.peek()
+
+    def undo_delete(self) -> Optional[Contact]:
+        """Lägg tillbaka den senast borttagna kontakten (#F24).
+
+        Returnerar kontakten som återställdes, annars None om tidsfönstret
+        gått ut eller inget väntar. Ingen PIN krävs – det är en återställning
+        av något användaren själv just tagit bort.
+        """
+        contact = self._undo.take()
+        if contact is None:
+            return None
+        with self._lock:
+            self._contacts[contact.email] = contact
+            self._save_locked()
+        self._publish("undo")
+        log.info("ContactStore: återställde %s", contact.email)
+        return contact
 
     def _pin_gate(self, action: str, pin: object = "") -> Tuple[bool, str]:
         """Släpp igenom om inget skydd finns, annars kräv rätt kod."""
@@ -486,6 +525,7 @@ class ContactStore:
         group: str = "",
         language: str = "sv",
         categories: Optional[List[str]] = None,
+        note: str = "",
         pin: object = "",
         _pin_checked: bool = False,
     ) -> Contact:
@@ -498,6 +538,12 @@ class ContactStore:
         cats = list(categories) if categories else []
         if group and group not in cats:
             cats.append(group)
+        # (#F57) Behåll en befintlig anteckning om ingen ny skickas med,
+        # så att en enkel namnändring inte raderar den.
+        if not note:
+            with self._lock:
+                existing = self._contacts.get(email.strip().lower())
+            note = getattr(existing, "note", "") if existing else ""
         contact = Contact(
             email=email,
             name=name,
@@ -505,6 +551,7 @@ class ContactStore:
             group=group,
             language=language,
             categories=cats,
+            note=note,
         )
         with self._lock:
             self._contacts[contact.email] = contact
@@ -559,10 +606,14 @@ class ContactStore:
             return False
         normalized = email.strip().lower()
         with self._lock:
-            if normalized not in self._contacts:
+            contact = self._contacts.get(normalized)
+            if contact is None:
                 return False
             del self._contacts[normalized]
             self._save_locked()
+        # (#F24) Spara undantaget EFTER att filen skrivits, så att ett fel
+        # inte ger ett "ångra" som pekar på något som aldrig togs bort.
+        self._remember_undo(contact)
         self._publish("delete")
         return True
 
@@ -589,6 +640,8 @@ class ContactStore:
                 if needle in contact.email
                 or needle in (contact.name or "").lower()
                 or needle in (contact.company or "").lower()
+                # (#F57) Anteckningen ska gå att söka på.
+                or needle in (getattr(contact, "note", "") or "").lower()
                 or any(
                     needle in category.lower()
                     for category in contact.categories
@@ -764,7 +817,10 @@ class ContactStore:
         with open(path, "w", newline="", encoding=encoding) as handle:
             writer = csv.writer(handle)
             writer.writerow(
-                ["email", "name", "company", "group", "language", "categories"]
+                [
+                    "email", "name", "company", "group", "language",
+                    "categories", "note",
+                ]
             )
             for contact in sorted(self.all(), key=lambda x: x.email):
                 writer.writerow(
@@ -775,6 +831,8 @@ class ContactStore:
                         contact.group,
                         contact.language,
                         "; ".join(contact.categories),
+                        # (#F57)
+                        getattr(contact, "note", "") or "",
                     ]
                 )
 
@@ -947,6 +1005,27 @@ class _ContactEditDialog(QDialog):
         self._new_cat.setClearButtonEnabled(True)
         layout.addWidget(self._new_cat)
 
+        # (#F57) Fri anteckning – syns som rad i adressboken och som
+        # verktygstips i mottagarlistan.
+        layout.addWidget(_field_label("📝 Anteckning:"))
+        self._note = QLineEdit()
+        self._note.setPlaceholderText(
+            "t.ex. Ring alltid innan order · svarar bara före 14"
+        )
+        self._note.setMinimumHeight(32)
+        self._note.setClearButtonEnabled(True)
+        self._note.setToolTip(
+            "Anteckningen visas i adressboken och som verktygstips "
+            "när adressen är mottagare."
+        )
+        layout.addWidget(self._note)
+
+        # (#F58) Kontaktens historik – bara vid redigering av en
+        # befintlig kontakt, och bara om det finns något att visa.
+        self._history_box = self._build_history_box()
+        if self._history_box is not None:
+            layout.addWidget(self._history_box)
+
         layout.addStretch(1)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
@@ -967,6 +1046,45 @@ class _ContactEditDialog(QDialog):
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
+    def _send_history_rows(self) -> List[Dict[str, Any]]:
+        """Läs sändhistoriken om den finns – fel får aldrig stoppa dialogen."""
+        reader = getattr(self.parent(), "_load_history", None)
+        if not callable(reader):
+            return []
+        try:
+            rows = reader()
+        except Exception:
+            log.debug("Kunde inte läsa sändhistorik", exc_info=True)
+            return []
+        return rows if isinstance(rows, list) else []
+
+    def _build_history_box(self) -> Optional[QGroupBox]:
+        """Bygg historikrutan (#F58) eller returnera None om den är tom."""
+        if self._edit is None or not getattr(self._edit, "email", ""):
+            return None
+        rows = contact_history.rows_for(
+            self._edit.email, self._send_history_rows()
+        )
+        box = QGroupBox("📜 Senaste utskick till den här adressen")
+        box_layout = QVBoxLayout(box)
+        box_layout.setContentsMargins(12, 10, 12, 10)
+        box_layout.setSpacing(6)
+        head = QLabel(contact_history.summary(rows))
+        head.setWordWrap(True)
+        box_layout.addWidget(head)
+        for row in rows:
+            mark = "✅" if row.get("skickat") else "⚠️"
+            text = f"{mark}  {row.get('datum') or '—'}  ·  {row.get('amne')}"
+            line = QLabel(text)
+            line.setWordWrap(True)
+            line.setToolTip(
+                f"Skickat: {row.get('datum') or '—'}\n"
+                f"Ämne: {row.get('amne')}\n"
+                f"Sekunder: {row.get('sekunder', 0):.0f}"
+            )
+            box_layout.addWidget(line)
+        return box
+
     def _prefill(self, contact: Contact) -> None:
         self._email.setText(contact.email)
         self._email.setReadOnly(True)
@@ -980,6 +1098,8 @@ class _ContactEditDialog(QDialog):
             log.debug("undantag ignorerat", exc_info=True)
         for category, checkbox in self._checks.items():
             checkbox.setChecked(category in contact.categories)
+        # (#F57)
+        self._note.setText(getattr(contact, "note", "") or "")
 
     def _collect_categories(self) -> List[str]:
         categories = [
@@ -1020,6 +1140,7 @@ class _ContactEditDialog(QDialog):
                     company=self._company.text().strip(),
                     language=language,
                     categories=categories,
+                    note=self._note.text().strip(),
                     pin=self._pin,
                 )
             except PermissionError as exc:
@@ -1139,6 +1260,8 @@ class ContactsTab(QWidget):
         2: ("Företag", "Företag (A-Ö)", "Företag (Ö-A)"),
         3: ("Språk", "Språk (SV först)", "Språk (EN först)"),
         4: ("Kategori", "Kategori (A-Ö)", "Kategori (Ö-A)"),
+        # (#F57) Anteckning – sorterbar som de andra kolumnerna.
+        5: ("Anteckning", "Anteckning (A-Ö)", "Anteckning (Ö-A)"),
     }
 
     def __init__(
@@ -1285,6 +1408,9 @@ class ContactsTab(QWidget):
             "Företag (Ö-A)",
             "Kategori (A-Ö)",
             "Kategori (Ö-A)",
+            # (#F57)
+            "Anteckning (A-Ö)",
+            "Anteckning (Ö-A)",
             # (v4.5) Smartare språksortering: SV först / EN först
             "Språk (SV först)",
             "Språk (EN först)",
@@ -1307,9 +1433,10 @@ class ContactsTab(QWidget):
         splitter = QSplitter(Qt.Orientation.Vertical)
 
         self._tree = QTreeWidget()
-        self._tree.setColumnCount(5)
+        self._tree.setColumnCount(6)
         self._tree.setHeaderLabels([
-            "👤 Namn", "📧 E-post", "🏢 Företag", "🌐 Språk", "📁 Kategorier",
+            "👤 Namn", "📧 E-post", "🏢 Företag", "🌐 Språk",
+            "📁 Kategorier", "📝 Anteckning",
         ])
         self._tree.setAlternatingRowColors(True)
         # Högre rader: namn, e-post och företag ska gå att läsa utan att
@@ -1375,6 +1502,9 @@ class ContactsTab(QWidget):
             button.setMinimumHeight(32)
             button.clicked.connect(callback)
             crud_row.addWidget(button)
+        # (#F24) Ångra – syns bara när en borttagning kan återställas.
+        self._btn_undo = self._make_undo_button()
+        crud_row.addWidget(self._btn_undo)
         crud_row.addStretch()
         info_layout.addLayout(crud_row)
 
@@ -1508,6 +1638,15 @@ class ContactsTab(QWidget):
                 contacts,
                 key=lambda c: (
                     _natural_key(c.email),
+                    _natural_key(c.name or c.email),
+                ),
+                reverse=reverse,
+            )
+        if mode.startswith("Anteckning"):
+            return sorted(
+                contacts,
+                key=lambda c: (
+                    _natural_key(getattr(c, "note", "") or "zzz"),
                     _natural_key(c.name or c.email),
                 ),
                 reverse=reverse,
@@ -1666,6 +1805,8 @@ class ContactsTab(QWidget):
                     # (v4.4) Språk-kolumn
                     ("🇬🇧 EN" if contact.language == "en" else "🇸🇪 SV"),
                     "; ".join(contact.categories),
+                    # (#F57) Anteckningen som egen rad.
+                    getattr(contact, "note", "") or "",
                 ]
                 item = QTreeWidgetItem(cols)
                 item.setData(0, Qt.ItemDataRole.UserRole, contact.email)
@@ -1677,7 +1818,9 @@ class ContactsTab(QWidget):
             if rows:
                 self._tree.addTopLevelItems(rows)
 
-            for col_idx, max_w in ((0, 240), (1, 290), (2, 220), (3, 110)):
+            for col_idx, max_w in (
+                (0, 240), (1, 290), (2, 220), (3, 110), (5, 260)
+            ):
                 self._tree.resizeColumnToContents(col_idx)
                 if self._tree.columnWidth(col_idx) > max_w:
                     self._tree.setColumnWidth(col_idx, max_w)
@@ -1813,6 +1956,52 @@ class ContactsTab(QWidget):
         if result:
             self.refresh_list()
 
+    def _make_undo_button(self) -> "QPushButton":
+        """(#F24) Knapp som bara syns när en borttagning kan ångras."""
+        button = QPushButton("↩️ Ångra borttagning")
+        button.setMinimumHeight(32)
+        button.setToolTip(
+            "Lägg tillbaka den kontakt du just tog bort (går att ångra i 30 sekunder)"
+        )
+        button.clicked.connect(self._undo_delete)
+        button.setVisible(False)
+        return button
+
+    def _refresh_undo_button(self) -> None:
+        """Visa/dölj Ångra-knappen utifrån om något väntar på återställning."""
+        button = getattr(self, "_btn_undo", None)
+        if button is None or self._store is None:
+            return
+        try:
+            pending = self._store.pending_undo()
+        except Exception:
+            pending = None
+        button.setVisible(pending is not None)
+        if pending is not None:
+            button.setText(f"↩️ Ångra borttagning av {pending.email}")
+            button.setAccessibleName(
+                f"Ångra borttagning av {pending.email}"
+            )
+
+    def _undo_delete(self) -> None:
+        """(#F24) Lägg tillbaka senast borttagna kontakt."""
+        if self._store is None:
+            return
+        contact = self._store.undo_delete()
+        self.refresh_list()
+        if contact is not None:
+            self._status_message(f"↩️ {contact.email} återställd")
+        self._refresh_undo_button()
+
+    def _status_message(self, text: str) -> None:
+        """Skriv en rad i sammanfattningen om det finns någon sådan."""
+        label = getattr(self, "_summary_label", None) or getattr(
+            self, "_pin_badge", None
+        )
+        if label is not None:
+            label.setText(text)
+            label.setVisible(True)
+
     def _delete_selected(self) -> None:
         emails = self._get_selected_emails()
         if not emails:
@@ -1839,6 +2028,7 @@ class ContactsTab(QWidget):
             for email in emails:
                 self._store.delete(email, pin=pin)
         self.refresh_list()
+        self._refresh_undo_button()  # (#F24)
 
     def _push_all(self, target: str) -> None:
         """(v4.6) Skicka ALLA visade kontakter (sök/filter gäller)."""

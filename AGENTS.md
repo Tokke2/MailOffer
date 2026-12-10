@@ -141,6 +141,14 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - Glömd kod återställs bara genom att filen `.data/addressbook_pin.json` tas bort – ingen bakdörr får byggas in.
 - **PDF-export av kontakter** (`core/contact_pdf.py`) sker helt lokalt via Qt (`QPdfWriter`): inga nya beroenden, ingen nättjänst, och kontakterna får aldrig ändras av exporten. Saknas Qt ska ett tydligt fel visas i stället för en krasch.
 
+## 19b. HÅRD REGEL – Fyra saker som alltid ska vara sanna om användardata
+De här fyra modulerna finns för att skydda data som användaren inte kan återskapa. Ordningen och gränserna får inte luckras upp:
+
+- **Ångra borttagning** (`core/undo_slot.py`): `UndoSlot` håller det senast borttagna objektet i `DEFAULT_WINDOW_SECONDS = 30` sekunder. Bara det **senaste** kan ångras, och fönstret får aldrig förlängas av nya borttagningar. Tidslogiken tar en `clock`-parameter så att den kan testas utan att sova. `ContactStore` får bara komma ihåg borttagningen **efter** att filen skrivits – annars pekar "Ångra" på något som aldrig togs bort.
+- **Inställningsflytt** (`core/settings_transfer.py`): exporten innehåller **aldrig** lösenord, PIN-hashar eller kontaktdata, och importen filtrerar bort dem en gång till (en manipulerad fil ska inte kunna smuggla in ett lösenord). Importen säkerhetskopierar `email_settings.json` till `*-innan-import-<tid>.json` innan något skrivs. Adressboken rörs aldrig.
+- **Kontaktens anteckning** (`Contact.note`, #F57): sparas bara när den är ifylld, och en uppdatering utan anteckning **behåller** den befintliga. Anteckningen följer med i CSV-exporten och i `merge_contact_rows`.
+- **Kontaktens historik** (`core/contact_history.py`, #F58) och **ämnesförslagen** (`core/subject_suggestions.py`, #F60) är **läsning** av `sent_history.json` – de får aldrig skriva i historiken, och trasiga rader ska hoppas över i stället för att krascha dialogen.
+
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 
 - **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen

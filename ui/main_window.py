@@ -257,6 +257,7 @@ from PyQt6.QtCore import (
     QThread,
     QTimer,
     QUrl,
+    QStringListModel,
     pyqtSignal,
     pyqtSlot,
 )
@@ -275,6 +276,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
+    QCompleter,
     QColorDialog,
     QComboBox,
     QDialog,
@@ -318,6 +320,7 @@ from core.email_lists import (
     parse_email_list_text,
     read_email_list_file,
 )
+from core import favorite_templates, subject_suggestions
 from core.email_sender import SendResult, send_email, test_smtp_connection
 from core.sender_profiles import (
     SENDER_PROFILE_FIELDS,
@@ -705,6 +708,22 @@ def _clean_email(value: object) -> str:
         return bracket.group(1).strip()
     plain = re.search(r"[^\s<>\(\)\[\]]+@[^\s<>\(\)\[\]]+", text)
     return plain.group(0).strip() if plain else text
+
+
+def _format_size(num_bytes: int) -> str:
+    """Läsbar storlek: 900 B, 42,3 kB, 4,2 MB (#F55)."""
+    try:
+        value = float(num_bytes)
+    except (TypeError, ValueError):
+        return "0 B"
+    if value < 1024:
+        return f"{int(value)} B"
+    for unit in ("kB", "MB"):
+        value /= 1024.0
+        if value < 1024 or unit == "MB":
+            text = f"{value:.1f}".replace(".", ",")
+            return f"{text} {unit}"
+    return f"{value:.1f} MB"
 
 
 def _attachment_key(path: str) -> str:
@@ -1358,6 +1377,12 @@ class MainWindow(QMainWindow):
         self.btn_theme = QPushButton()
         self.btn_theme.setIconSize(QSize(18, 18))
         self.btn_theme.setProperty("cssClass", "back")
+        # (#F59) Knappen har bara en ikon – skärmläsare behöver ett namn.
+        # Texten uppdateras i _update_theme_button() när temat växlar.
+        self.btn_theme.setAccessibleName("Byt tema")
+        self.btn_theme.setAccessibleDescription(
+            "Växlar mellan ljust och mörkt tema"
+        )
         self.btn_theme.clicked.connect(self._on_theme_button_clicked)
         self._update_theme_button()
         toolbar.addWidget(self.btn_theme)
@@ -1902,7 +1927,7 @@ class MainWindow(QMainWindow):
                 )
         was_selected = self._last_tpl == created
         if wizard.select_after and hasattr(self, "_tpl_combo"):
-            idx = self._tpl_combo.findText(created.name)
+            idx = self._tpl_index_of(created.name)
             if idx >= 0:
                 self._tpl_combo.setCurrentIndex(idx)
                 self._on_tpl_sel(created.name)
@@ -1910,7 +1935,7 @@ class MainWindow(QMainWindow):
         elif wizard.edited_existing and was_selected and hasattr(
             self, "_tpl_combo"
         ):
-            idx = self._tpl_combo.findText(created.name)
+            idx = self._tpl_index_of(created.name)
             if idx >= 0:
                 self._tpl_combo.setCurrentIndex(idx)
                 self._on_tpl_sel(created.name)
@@ -1965,7 +1990,7 @@ class MainWindow(QMainWindow):
             if self._last_tpl == template_path and hasattr(
                 self, "_tpl_combo"
             ):
-                idx = self._tpl_combo.findText(name)
+                idx = self._tpl_index_of(name)
                 if idx >= 0:
                     self._tpl_combo.setCurrentIndex(idx)
                 self._on_tpl_sel(name)
@@ -2547,7 +2572,7 @@ class MainWindow(QMainWindow):
             index = self._send_profile_combo.findData(state.get("profile_id", ""))
             if index >= 0:
                 self._send_profile_combo.setCurrentIndex(index)
-            if self._tpl_combo.findText(str(state.get("template_name", ""))) < 0:
+            if self._tpl_index_of(str(state.get("template_name", ""))) < 0:
                 self._last_tpl = None
                 self._tpl_combo.setCurrentIndex(-1)
             previous_rows = self._history_rows
@@ -2768,7 +2793,7 @@ class MainWindow(QMainWindow):
         index = self._send_profile_combo.findData(state.get("profile_id", ""))
         if index >= 0:
             self._send_profile_combo.setCurrentIndex(index)
-        index = self._tpl_combo.findText(state.get("template_name", ""))
+        index = self._tpl_index_of(state.get("template_name", ""))
         self._tpl_combo.setCurrentIndex(index)
         if index >= 0:
             self._on_tpl_sel(state["template_name"])
@@ -3124,6 +3149,17 @@ class MainWindow(QMainWindow):
         self._tpl_combo.currentTextChanged.connect(self._on_tpl_sel)
         top.addWidget(self._tpl_combo)
 
+        # (#F54) Stjärnmärk mallen så att den hamnar överst i listan.
+        self._btn_favorite = QPushButton("☆")
+        self._btn_favorite.setMinimumWidth(40)
+        self._btn_favorite.setMinimumHeight(32)
+        self._btn_favorite.setAccessibleName("Favoritmall")
+        self._btn_favorite.setToolTip(
+            "Stjärnmärk mallen – favoriterna ligger överst i listan"
+        )
+        self._btn_favorite.clicked.connect(self._toggle_favorite_template)
+        top.addWidget(self._btn_favorite)
+
         btn_scan = QPushButton("🔄 Sök")
         btn_scan.clicked.connect(self._scan_tpls)
         top.addWidget(btn_scan)
@@ -3164,7 +3200,27 @@ class MainWindow(QMainWindow):
         self._subject.setClearButtonEnabled(True)
         self._subject.setToolTip("Ämnesraden – ::ruta:: m.fl. fylls i automatiskt")
         self._subject.textChanged.connect(self._schedule_preview_refresh)
+        # (#F60) Ämnesförslag från tidigare utskick.
+        self._subject_completer = QCompleter([], self)
+        self._subject_completer.setCaseSensitivity(
+            Qt.CaseSensitivity.CaseInsensitive
+        )
+        self._subject_completer.setFilterMode(
+            Qt.MatchFlag.MatchContains
+        )
+        self._subject_completer.setMaxVisibleItems(10)
+        self._subject.setCompleter(self._subject_completer)
+        self._subject.installEventFilter(self)
         subject_row.addWidget(self._subject, stretch=1)
+        # (#F56) Kopiera hela utskicket som text – ämne, mottagare och
+        # brödtext – för att klistra in i ett annat system.
+        self._btn_copy_compose = QPushButton("📋 Kopiera")
+        self._btn_copy_compose.setMinimumHeight(32)
+        self._btn_copy_compose.setToolTip(
+            "Kopiera ämne, mottagare och brödtext som vanlig text"
+        )
+        self._btn_copy_compose.clicked.connect(self._copy_compose_as_text)
+        subject_row.addWidget(self._btn_copy_compose)
         outer.addLayout(subject_row)
 
         self._editor = QTextEdit()
@@ -3259,6 +3315,17 @@ class MainWindow(QMainWindow):
         self._att_label.setProperty("cssClass", "subtext")
         att_buttons.addWidget(self._att_label)
         att_layout.addLayout(att_buttons)
+
+        # (#F55) Levande storleksmätare: totalstorleken syns hela tiden, inte
+        # först när utskicket redan är för stort för att gå iväg.
+        self._attachment_size_label = QLabel("")
+        self._attachment_size_label.setProperty("cssClass", "subtext")
+        self._attachment_size_label.setWordWrap(True)
+        self._attachment_size_label.setMinimumHeight(20)
+        self._attachment_size_label.setToolTip(
+            "Total storlek på alla bilagor. Gränsen är 50 MB per utskick."
+        )
+        att_layout.addWidget(self._attachment_size_label)
 
         grid.addWidget(att_group, 0, 0)
 
@@ -3528,6 +3595,103 @@ class MainWindow(QMainWindow):
             templates = [name for name in templates if template_allowed(name, profile.get("id", ""), rules)]
         return templates
 
+    # ── (#F54) Favoritmallar ───────────────────────────────────────────
+    def _active_profile_id(self) -> str:
+        """Id för vald avsändarprofil ('' om ingen)."""
+        try:
+            profile = self._selected_sender_profile(
+                getattr(self, "_send_profile_combo", None)
+            )
+            return str(profile.get("id", "") or "")
+        except Exception:
+            log.debug("Kunde inte läsa avsändarprofil", exc_info=True)
+            return ""
+
+    def _favorite_templates(self) -> List[str]:
+        """Favoritmallarna för aktiv profil."""
+        raw = self.settings.get(favorite_templates.SETTINGS_KEY, {})
+        return favorite_templates.favorites_for(raw, self._active_profile_id())
+
+    def _tpl_index_of(self, name: str) -> int:
+        """Index för ett mallnamn, oavsett om det är stjärnmärkt (#F54)."""
+        combo = getattr(self, "_tpl_combo", None)
+        if combo is None:
+            return -1
+        plain = favorite_templates.strip_star(name)
+        if not plain:
+            return -1
+        for idx in range(combo.count()):
+            if favorite_templates.strip_star(combo.itemText(idx)) == plain:
+                return idx
+        return -1
+
+    def _update_favorite_button(self) -> None:
+        """Visa fylld eller tom stjärna beroende på vald mall."""
+        button = getattr(self, "_btn_favorite", None)
+        if button is None:
+            return
+        combo = getattr(self, "_tpl_combo", None)
+        name = favorite_templates.strip_star(
+            combo.currentText() if combo is not None else ""
+        )
+        is_fav = bool(name) and favorite_templates.is_favorite(
+            self.settings.get(favorite_templates.SETTINGS_KEY, {}),
+            self._active_profile_id(),
+            name,
+        )
+        button.setText("★" if is_fav else "☆")
+        button.setAccessibleDescription(
+            f"{name} är en favorit" if is_fav else f"{name} är ingen favorit"
+        )
+        button.setToolTip(
+            f"Ta bort stjärnan från {name}" if is_fav
+            else f"Stjärnmärk {name} – favoriterna ligger överst i listan"
+        )
+
+    def _toggle_favorite_template(self) -> None:
+        """Stjärnmärk eller avmarkera vald mall (#F54)."""
+        combo = getattr(self, "_tpl_combo", None)
+        name = favorite_templates.strip_star(
+            combo.currentText() if combo is not None else ""
+        )
+        if not name:
+            self._status("Välj en mall först", "warning")
+            return
+        profile_id = self._active_profile_id()
+        try:
+            data, is_fav = favorite_templates.toggle(
+                self.settings.get(favorite_templates.SETTINGS_KEY, {}),
+                profile_id,
+                name,
+            )
+        except ValueError as exc:
+            self._status(f"⚠️ {exc}", "warning")
+            return
+        self.settings.set(favorite_templates.SETTINGS_KEY, data)
+        try:
+            self.settings.save()
+        except Exception:
+            log.debug("Kunde inte spara favoritmallar", exc_info=True)
+        # Behåll valet men flytta mallen på plats i listan.
+        self._tpl_combo.blockSignals(True)
+        self._tpl_combo.clear()
+        self._tpl_combo.addItems(
+            favorite_templates.order(self._template_names(), self._favorite_templates())
+        )
+        idx = self._tpl_index_of(
+            ("★ " + name) if is_fav else name
+        )
+        if idx < 0:
+            idx = self._tpl_index_of(name)
+        self._tpl_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self._tpl_combo.blockSignals(False)
+        self._update_favorite_button()
+        self._status(
+            f"★ {name} ligger nu överst" if is_fav
+            else f"☆ {name} är ingen favorit längre",
+            "success",
+        )
+
     def _apply_default_template(self) -> None:
         """(v5.1) Välj standardmallen om inställningen är satt.
 
@@ -3540,7 +3704,7 @@ class MainWindow(QMainWindow):
         ) else str(self.settings.get("default_template", "") or "").strip()
         if not name or not hasattr(self, "_tpl_combo"):
             return
-        idx = self._tpl_combo.findText(name)
+        idx = self._tpl_index_of(name)
         if idx >= 0:
             self._tpl_combo.setCurrentIndex(idx)
             self._status(f"📝 Standardmall: {name}", "success")
@@ -3549,10 +3713,15 @@ class MainWindow(QMainWindow):
         templates = self._template_names()
         previous = self._last_tpl.name if self._last_tpl else ""
 
+        # (#F54) Favoriterna (★) först, resten alfabetiskt.
+        ordered = favorite_templates.order(
+            templates, self._favorite_templates()
+        )
         self._tpl_combo.blockSignals(True)
         self._tpl_combo.clear()
-        self._tpl_combo.addItems(templates)
+        self._tpl_combo.addItems(ordered)
         self._tpl_combo.blockSignals(False)
+        self._update_favorite_button()
 
         if templates:
             if self._last_tpl is None:
@@ -3565,7 +3734,7 @@ class MainWindow(QMainWindow):
                         self.settings.get("default_template", "") or ""
                     ).strip()
                 )
-                idx = self._tpl_combo.findText(default) if default else -1
+                idx = self._tpl_index_of(default) if default else -1
                 if idx >= 0:
                     self._tpl_combo.setCurrentIndex(idx)
                     self._on_tpl_sel(default)
@@ -3583,7 +3752,7 @@ class MainWindow(QMainWindow):
                 # om mallen fortfarande finns – byt inte tillbaka.
                 current = previous
                 if current in templates:
-                    self._tpl_combo.setCurrentIndex(self._tpl_combo.findText(current))
+                    self._tpl_combo.setCurrentIndex(self._tpl_index_of(current))
                 if not current or current not in templates:
                     self._tpl_combo.setCurrentIndex(0)
                     self._on_tpl_sel(templates[0])
@@ -3595,6 +3764,8 @@ class MainWindow(QMainWindow):
             self._status("⚠️ Inga mallar hittades", "warning")
 
     def _on_tpl_sel(self, name: str) -> None:
+        # (#F54) Etiketten i listan kan ha en stjärna före namnet.
+        name = favorite_templates.strip_star(name)
         from core.send_safety import template_allowed
         profile = self._selected_sender_profile(getattr(self, "_send_profile_combo", None))
         if not template_allowed(name, profile.get("id", ""), self.settings.get("template_profile_rules", {})):
@@ -3924,6 +4095,79 @@ class MainWindow(QMainWindow):
         )
         self._schedule_preview_refresh()
 
+    # ── (#F60) Ämnesförslag från historiken ────────────────────────────
+    def _refresh_subject_suggestions(self) -> None:
+        """Fyll ämnesfältets förslagslista med de senaste ämnena."""
+        completer = getattr(self, "_subject_completer", None)
+        if completer is None:
+            return
+        try:
+            rows = self._load_history()
+        except Exception:
+            log.debug("Kunde inte läsa sändhistorik", exc_info=True)
+            return
+        subjects = subject_suggestions.suggestions_from_history(rows)
+        completer.setModel(QStringListModel(subjects, completer))
+        self._subject_completer_count = len(subjects)
+
+    def _apply_subject_suggestion(self, index: int) -> None:
+        """Sätt ett valt ämnesförslag i fältet."""
+        completer = getattr(self, "_subject_completer", None)
+        if completer is None:
+            return
+        model = completer.model()
+        if model is None or not (0 <= index < model.rowCount()):
+            return
+        chosen = model.index(index, 0).data()
+        self._subject.setText(subject_suggestions.apply_suggestion("", str(chosen)))
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt-namn)
+        """(#F60) Läs om ämnesförslagen när fältet fokuseras."""
+        subject = getattr(self, "_subject", None)
+        if obj is subject and event.type() == QEvent.Type.FocusIn:
+            self._subject_focus_refresh()
+        return super().eventFilter(obj, event)
+
+    def _subject_focus_refresh(self) -> None:
+        """Läs om förslagen när ämnesfältet fokuseras (#F60)."""
+        self._refresh_subject_suggestions()
+
+    def _copy_compose_as_text(self) -> None:
+        """Kopiera ämne, mottagare och brödtext till urklipp (#F56).
+
+        Användbart när utskicket ska klistras in i en webbshop, ett
+        ärendesystem eller ett annat mejlprogram – utan att först spara en
+        fil. Kopierar det som faktiskt syns i fälten, inklusive ifyllda
+        platshållare.
+        """
+        try:
+            from PyQt6.QtWidgets import QApplication
+
+            subject = str(self._subject.text() or "").strip()
+            body = str(self._editor.toPlainText() or "").strip()
+            recipients: List[str] = []
+            widget = getattr(self, "_to_list", None)  # mottagarlistan i steg 3
+            if widget is not None:
+                for row in range(widget.count()):
+                    item = widget.item(row)
+                    if item is not None:
+                        text = str(item.text() or "").strip()
+                        if text:
+                            recipients.append(text)
+            parts: List[str] = []
+            if subject:
+                parts.append(f"Ämne: {subject}")
+            if recipients:
+                parts.append("Mottagare: " + "; ".join(recipients))
+            parts.append("")
+            parts.append(body or "(ingen brödtext)")
+            text = "\n".join(parts)
+            QApplication.clipboard().setText(text)
+            self._status("📋 Utskicket kopierat till urklipp", "success")
+        except Exception:
+            log.debug("Kunde inte kopiera utskicket", exc_info=True)
+            self._status("⚠️ Kunde inte kopiera utskicket", "warning")
+
     def _on_editor_changed(self) -> None:
         # Debounce (v4.6): omskapa placeholder-fält endast när
         # användaren pausar – inte vid varje tangenttryckning.
@@ -4216,6 +4460,48 @@ class MainWindow(QMainWindow):
             if files:
                 text += f" · {files} filer"
         self._att_label.setText(text)
+        self._update_attachment_size()
+
+    def _attachment_total_bytes(self) -> int:
+        """Total storlek på bilagorna (okända filer räknas som 0)."""
+        total = 0
+        for path in self._attachments:
+            try:
+                total += int(Path(path).stat().st_size)
+            except (OSError, ValueError):
+                continue
+        return total
+
+    def _update_attachment_size(self) -> None:
+        """Visa totalstorlek och varna innan gränsen nås (#F55).
+
+        Gränsen är 50 MB per utskick (`MAX_TOTAL_ATTACHMENTS_MB`). Tidigare
+        upptäcktes ett för stort utskick först vid sändning, efter att man
+        fyllt i allt annat.
+        """
+        label = getattr(self, "_attachment_size_label", None)
+        if label is None:
+            return
+        total = self._attachment_total_bytes()
+        if not self._attachments:
+            label.setText("")
+            label.setVisible(False)
+            return
+        label.setVisible(True)
+        try:
+            from core.email_sender import MAX_TOTAL_ATTACHMENTS_MB
+
+            limit_mb = int(MAX_TOTAL_ATTACHMENTS_MB)
+        except Exception:
+            limit_mb = 50
+        used_mb = total / (1024 * 1024)
+        text = f"📦 {_format_size(total)} av {limit_mb} MB"
+        if used_mb >= limit_mb:
+            label.setText(f"⛔ {text} – för stort, ta bort något innan du skickar")
+        elif used_mb >= limit_mb * 0.8:
+            label.setText(f"⚠️ {text} – nära gränsen")
+        else:
+            label.setText(text)
 
     # ────────────────────────────────────────────────────────────────
     # Mottagare och adressbok
@@ -4593,12 +4879,28 @@ class MainWindow(QMainWindow):
 
         item = QListWidgetItem(f"{value} {_lang_tag(lang)}")
         item.setData(Qt.ItemDataRole.UserRole, "en" if str(lang).lower() == "en" else "sv")
+        # (#F57) Kontaktens anteckning som verktygstips i mottagarlistan.
+        note = self._contact_note_for(value)
+        if note:
+            item.setToolTip(f"📝 {note}")
         list_widget.addItem(item)
         if email is None:
             line.clear()
         self._update_en_only_placeholder_visibility()
         self._refresh_preview()
         return 1
+
+    def _contact_note_for(self, email: str) -> str:
+        """Anteckningen för en adress (#F57), tom sträng om ingen finns."""
+        store = getattr(self, "_contact_store", None)
+        if store is None or not email:
+            return ""
+        try:
+            contact = store.get(email)
+        except Exception:
+            log.debug("Kunde inte läsa kontaktanteckning", exc_info=True)
+            return ""
+        return str(getattr(contact, "note", "") or "").strip() if contact else ""
 
     def _add_recipients(
         self,
@@ -5580,6 +5882,8 @@ class MainWindow(QMainWindow):
         self._refresh_history()
 
     def _refresh_history(self) -> None:
+        # (#F60) Håll ämnesförslagen i takt med historiken.
+        self._refresh_subject_suggestions()
         table = getattr(self, "_history_table", None)
         if table is None:
             return
@@ -5762,7 +6066,7 @@ class MainWindow(QMainWindow):
         # 1. Välj mall (om den fortfarande finns)
         tpl_loaded = False
         if tpl_name:
-            idx = self._tpl_combo.findText(tpl_name)
+            idx = self._tpl_index_of(tpl_name)
             if idx >= 0:
                 self._tpl_combo.setCurrentIndex(idx)
                 self._on_tpl_sel(tpl_name)
@@ -6274,6 +6578,7 @@ class MainWindow(QMainWindow):
         card_log = self._build_settings_group_logging()
         card_upd = self._build_settings_group_updates()
         card_backup = self._build_settings_group_backup()
+        card_transfer = self._build_settings_group_settings_transfer()
         card_support = self._build_settings_group_support()
 
         self._settings_search_groups: List[Tuple[str, QWidget]] = [
@@ -6289,6 +6594,7 @@ class MainWindow(QMainWindow):
             ("Loggar", card_log),
             ("Uppdateringar", card_upd),
             ("Säkerhetskopiering och backup", card_backup),
+            ("Flytta inställningar export import", card_transfer),
             ("Stöd och donation", card_support),
         ]
 
@@ -6315,7 +6621,7 @@ class MainWindow(QMainWindow):
 
         # 4. Utseende, loggar, uppdateringar, säkerhetskopiering & stöd
         idx_sys = self._settings_subtabs.addTab(
-            _wrap_scroll([card_ui, card_log, card_upd, card_backup, card_support]),
+            _wrap_scroll([card_ui, card_log, card_upd, card_backup, card_transfer, card_support]),
             "Utseende, Drift & Backup",
         )
         self._settings_subtab_icon_specs.append((idx_sys, "settings"))
@@ -7783,6 +8089,153 @@ class MainWindow(QMainWindow):
         layout.addLayout(row)
         return group
 
+    # ── (#F38) Export/import av enbart inställningar ───────────────────
+    def _build_settings_group_settings_transfer(self) -> QGroupBox:
+        """Kort för att flytta upplägget mellan datorer – utan adressboken."""
+        group = QGroupBox("📦 Flytta inställningar till en annan dator")
+        layout = QVBoxLayout(group)
+        layout.setSpacing(8)
+        info = QLabel(
+            "Exporterar profil, mall- och utskicksinställningar till en "
+            "liten JSON-fil. Adressboken och sändhistoriken följer aldrig "
+            "med, och lösenordet måste anges på den nya datorn."
+        )
+        info.setProperty("cssClass", "muted")
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        row = QHBoxLayout()
+        btn_export = QPushButton("📤 Exportera inställningar…")
+        btn_export.setMinimumHeight(32)
+        btn_export.setToolTip(
+            "Spara inställningarna som en fil – utan kontakter och lösenord"
+        )
+        btn_export.clicked.connect(self._export_settings_ui)
+        row.addWidget(btn_export)
+        btn_import = QPushButton("📥 Importera inställningar…")
+        btn_import.setMinimumHeight(32)
+        btn_import.setToolTip(
+            "Läs in inställningar från en fil. Nuvarande värden "
+            "säkerhetskopieras först."
+        )
+        btn_import.clicked.connect(self._import_settings_ui)
+        row.addWidget(btn_import)
+        row.addStretch()
+        layout.addLayout(row)
+        return group
+
+    def _export_settings_ui(self) -> None:
+        """Skriv inställningspaketet till en fil vald av användaren."""
+        from core import settings_transfer
+        from core.version import BUILD_ID, __version__
+
+        package = settings_transfer.build_package(
+            self.settings.get_all(),
+            app_version=str(__version__),
+            build_id=str(BUILD_ID),
+        )
+        suggested = (
+            Path.home()
+            / f"MailOffer-installningar-{datetime.date.today().isoformat()}.json"
+        )
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Exportera inställningar", str(suggested), "JSON-fil (*.json)"
+        )
+        if not path:
+            return
+        try:
+            target = settings_transfer.write_package(package, path)
+        except OSError as exc:
+            log.exception("Kunde inte exportera inställningar")
+            QMessageBox.critical(
+                self, "Exporten misslyckades",
+                f"Filen kunde inte skrivas:\n{exc}",
+            )
+            return
+        count = len(package.get("settings", {}))
+        self._status(f"📤 {count} inställningar exporterade till {target.name}", "success")
+        QMessageBox.information(
+            self, "Inställningarna exporterade",
+            f"{count} inställningar sparades i:\n{target}\n\n"
+            "Lösenord och kontakter ingår inte i filen.",
+        )
+
+    def _import_settings_ui(self) -> None:
+        """Läs in ett inställningspaket efter bekräftelse."""
+        from core import settings_transfer
+
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Importera inställningar", str(Path.home()), "JSON-fil (*.json)"
+        )
+        if not path:
+            return
+        try:
+            meta, incoming = settings_transfer.read_package(path)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Kunde inte läsa filen", str(exc))
+            return
+        current = self.settings.get_all()
+        new, changed, _same = settings_transfer.diff_keys(current, incoming)
+        summary = settings_transfer.summarise(meta, new, changed)
+        if not new and not changed:
+            QMessageBox.information(
+                self, "Inget att importera",
+                summary + "\n\nNuvarande inställningar är redan lika.",
+            )
+            return
+        listing = "\n".join(f"• {key}" for key in (new + changed)[:12])
+        more = len(new) + len(changed) - 12
+        if more > 0:
+            listing += f"\n… och {more} fler"
+        answer = QMessageBox.question(
+            self, "Importera inställningar?",
+            f"{summary}\n\n{listing}\n\n"
+            "Nuvarande inställningar säkerhetskopieras först. "
+            "Adressboken påverkas inte.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        # Säkerhetskopia innan något skrivs – ett fel mitt i får inte
+        # lämna en halv konfiguration.
+        backup_note = ""
+        try:
+            backup_path = self._write_settings_backup()
+            if backup_path:
+                backup_note = f"\n\nSäkerhetskopia: {backup_path.name}"
+        except Exception:
+            log.warning("Kunde inte säkerhetskopiera inställningarna", exc_info=True)
+        try:
+            self.settings.update_from_dict(incoming)
+            self.settings.save()
+        except Exception as exc:
+            log.exception("Kunde inte importera inställningar")
+            QMessageBox.critical(
+                self, "Importen misslyckades",
+                f"Inställningarna kunde inte sparas:\n{exc}",
+            )
+            return
+        self._status(f"📥 {len(new) + len(changed)} inställningar importerade", "success")
+        QMessageBox.information(
+            self, "Inställningarna importerade",
+            f"{len(new)} nya och {len(changed)} ändrade inställningar lästes in."
+            f"{backup_note}\n\nStarta om appen om något ser oförändrat ut.",
+        )
+
+    def _write_settings_backup(self) -> Optional[Path]:
+        """Skriv en tidsstämplad kopia av nuvarande inställningar."""
+        source = getattr(self.settings, "settings_path", None)
+        if not source:
+            return None
+        source = Path(source)
+        if not source.exists():
+            return None
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        target = source.with_name(f"{source.stem}-innan-import-{stamp}{source.suffix}")
+        target.write_bytes(source.read_bytes())
+        log.info("Inställningskopia före import: %s", target.name)
+        return target
+
     def _backup_dir_map(self) -> Dict[str, Path]:
         """Kanonisk sektion → aktuell mapp (respekterar egna sökvägar)."""
         base = self._base_dir()
@@ -8183,7 +8636,7 @@ class MainWindow(QMainWindow):
             return
         self._scan_tpls()
         if hasattr(self, "_tpl_combo"):
-            idx = self._tpl_combo.findText(name)
+            idx = self._tpl_index_of(name)
             if idx >= 0:
                 self._tpl_combo.setCurrentIndex(idx)
         self._on_tpl_sel(name)
@@ -8261,6 +8714,12 @@ class MainWindow(QMainWindow):
             )
         text, tip = theme_button_caption(mode)
         btn.setText(text)
+        # (#F59) Läsbart namn som följer med när temat växlar.
+        try:
+            btn.setAccessibleName(f"Byt tema ({text})")
+            btn.setAccessibleDescription(tip)
+        except Exception:
+            log.debug("Kunde inte sätta läsbart namn på temaknappen", exc_info=True)
         btn.setToolTip(tip)
         try:
             from ui.vector_icons import action_icon
