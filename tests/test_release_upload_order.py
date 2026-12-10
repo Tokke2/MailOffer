@@ -151,5 +151,33 @@ def _temp_dir():
     return tempfile.TemporaryDirectory()
 
 
+class UploadFailureMustBeLoudTests(unittest.TestCase):
+    """Ett misslyckat paket får inte rapporteras som en lyckad synk.
+
+    Verkligt fel: ``main()`` lade uppladdningen i ``except Exception`` och
+    skrev bara en VARNING, sedan ``return 0``. Resultatet blev exit 0, ingen
+    städning av gamla zip-paket och en release som kunde stå tom – utan att
+    någon CI-körning blev röd.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = (ROOT / "tools" / "sync_latest_release.py").read_text(encoding="utf-8")
+
+    def test_main_returns_nonzero_when_upload_fails(self) -> None:
+        self.assertIn("upload_failed = True", self.source)
+        self.assertIn("return 3", self.source)
+
+    def test_upload_is_not_wrapped_in_a_silent_except(self) -> None:
+        """Får inte längre sväljas med enbart en VARNING-rad."""
+        self.assertNotIn("VARNING: kunde inte ladda upp release-paketet", self.source)
+
+    def test_workflow_verifies_the_assets_after_upload(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "repair-release.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("tools/verify_release_assets.py", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -582,19 +582,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     # 3. Paket + manifest som release-tillgångar, så även uppdateraren kan
     #    ladda ner exakt samma filer som granskades här.
     uploaded: list[str] = []
+    upload_failed = False
     if not args.no_assets:
-        try:
-            import tempfile
+        import tempfile
 
-            with tempfile.TemporaryDirectory(prefix="mailoffer-release-") as tmp:
-                zip_path, manifest_path = build_release_bundle(
-                    ROOT,
-                    build_id=BUILD_ID,
-                    version=__version__,
-                    sha=sha,
-                    out_dir=Path(tmp),
-                )
-                token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+        with tempfile.TemporaryDirectory(prefix="mailoffer-release-") as tmp:
+            zip_path, manifest_path = build_release_bundle(
+                ROOT,
+                build_id=BUILD_ID,
+                version=__version__,
+                sha=sha,
+                out_dir=Path(tmp),
+            )
+            token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+            # Uppladdningen MÅSTE få kasta vidare: ett tyst undantag här gjorde
+            # att städningen av gamla zip-paket aldrig kördes, att releasen
+            # kunde stå tom, och att kommandot ändå rapporterade exit 0.
+            try:
                 uploaded = upload_release_assets(
                     make_default_api_caller(),
                     args.repo,
@@ -602,13 +606,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                     [zip_path, manifest_path],
                     token=token,
                 )
-        except Exception as exc:  # taggen är redan flyttad – rapportera tydligt
-            print(f"VARNING: kunde inte ladda upp release-paketet: {exc}")
+            except Exception as exc:
+                upload_failed = True
+                print(f"FEL: kunde inte ladda upp release-paketet: {exc}")
 
     print(
         f"Synkade GitHub Release {tag} (id={rel_id}, make_latest=true) -> {sha[:12]} ({branch}), "
         f"BUILD_ID={BUILD_ID}, assets={uploaded or 'inga'}"
     )
+    if upload_failed:
+        print("AVBRUTET: release-paketet ligger inte uppe – kör om eller använd 'Reparera release-paket'.")
+        return 3
     return 0
 
 
