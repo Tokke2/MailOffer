@@ -49,6 +49,7 @@ jobs:
           fi
 
       - name: Verifiera att paketet faktiskt ligger uppe
+        if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/verify_release_assets.py
+        run: python tools/verify_release_assets.py | tee -a "$GITHUB_STEP_SUMMARY"

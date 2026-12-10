@@ -354,6 +354,23 @@ def sync_release(
     return tag, rel_id
 
 
+def _write_step_summary(text: str) -> None:
+    """Skriv till GitHub Actions Step Summary om vi kör i CI.
+
+    Jobbloggarna går inte alltid att läsa i efterhand (t.ex. via API), men
+    sammanfattningen är alltid åtkomlig. Utan den här raden var ett
+    misslyckat paket i praktiken osynligt.
+    """
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(text.rstrip() + "\n")
+    except OSError:
+        pass
+
+
 def build_release_bundle(
     root: Path,
     *,
@@ -607,8 +624,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                     token=token,
                 )
             except Exception as exc:
+                import traceback
+
                 upload_failed = True
                 print(f"FEL: kunde inte ladda upp release-paketet: {exc}")
+                traceback.print_exc()
+                _write_step_summary(
+                    "### Release-paketet kunde inte laddas upp\n\n"
+                    f"`{type(exc).__name__}: {exc}`\n\n"
+                    "```\n" + traceback.format_exc()[-3000:] + "\n```\n"
+                )
 
     print(
         f"Synkade GitHub Release {tag} (id={rel_id}, make_latest=true) -> {sha[:12]} ({branch}), "
