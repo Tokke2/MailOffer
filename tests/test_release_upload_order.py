@@ -178,6 +178,19 @@ class UploadFailureMustBeLoudTests(unittest.TestCase):
         )
         self.assertIn("tools/verify_release_assets.py", workflow)
 
+    def test_existing_asset_is_treated_as_success(self) -> None:
+        """422 already_exists = filen ligger redan uppe, inte ett fel.
+
+        Utan detta föll hela synken (exit 3) när samma build publicerades om,
+        trots att paketet låg på plats – och då städades aldrig gamla zip.
+        """
+        self.assertIn("already_exists", self.source)
+        self.assertIn("return 0", self.source)
+
+    def test_failure_is_written_to_the_step_summary(self) -> None:
+        self.assertIn("_write_step_summary", self.source)
+        self.assertIn("GITHUB_STEP_SUMMARY", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

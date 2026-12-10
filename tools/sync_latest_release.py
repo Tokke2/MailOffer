@@ -497,8 +497,18 @@ def _upload_asset_http(token: str, repo: str, release_id: int, path: Path) -> in
     req.add_header("Authorization", f"Bearer {token}")
     req.add_header("Content-Type", "application/octet-stream")
     req.add_header("User-Agent", "MailOffer-ReleaseSync/1.0")
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        raw = resp.read()
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        if exc.code != 422 or "already_exists" not in body:
+            raise RuntimeError(f"{name}: HTTP {exc.code} – {body[:300]}") from exc
+        # 422 "already_exists": exakt den här filen ligger redan uppe från en
+        # tidigare körning av samma build. Det är ett lyckat läge, inte ett
+        # fel – filnamnet innehåller BUILD_ID, så samma namn betyder samma
+        # innehåll. Returnera 0 och låt anroparen hoppa över filen.
+        return 0
     try:
         return int(json.loads(raw.decode("utf-8")).get("id") or 0)
     except Exception:
