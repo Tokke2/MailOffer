@@ -567,9 +567,17 @@ def _parse_asset_sha256(raw_digest: Any) -> str:
 
 
 def _pick_download_asset(payload: Dict[str, Any]) -> Tuple[str, str]:
-    """Returnera ``(url, expected_sha256)`` för bästa ``.zip``-asset eller zipball."""
+    """Returnera ``(url, expected_sha256)`` för bästa ``.zip``-asset eller zipball.
+
+    Finns flera zip-paket (t.ex. om en äldre build ligger kvar på release-
+    sidan) väljs det som matchar releasens ``BUILD_ID``. Tidigare togs den
+    *första* zippen i listan, vilket kunde bli en äldre build – appen hade då
+    "uppdaterat" till en äldre version, eller till samma build utan ändring.
+    """
     assets = payload.get("assets")
+    wanted_build = parse_build_id(payload)
     if isinstance(assets, list):
+        candidates: list[Tuple[str, str, str]] = []
         for asset in assets:
             if not isinstance(asset, dict):
                 continue
@@ -581,7 +589,15 @@ def _pick_download_asset(payload: Dict[str, Any]) -> Tuple[str, str]:
                 and not is_forbidden_main_url(url)
                 and url.lower().startswith("https://")
             ):
-                return url, _parse_asset_sha256(asset.get("digest"))
+                candidates.append(
+                    (str(asset.get("name") or ""), url, _parse_asset_sha256(asset.get("digest")))
+                )
+        if candidates:
+            if wanted_build:
+                for name, url, sha in candidates:
+                    if wanted_build in name:
+                        return url, sha
+            return candidates[0][1], candidates[0][2]
     zipball = str(payload.get("zipball_url") or "").strip()
     if is_forbidden_main_url(zipball) or (zipball and not zipball.lower().startswith("https://")):
         return "", ""

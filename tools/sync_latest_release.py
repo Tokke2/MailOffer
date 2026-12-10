@@ -453,7 +453,7 @@ def upload_release_assets(
                 pass
     if prune_stale_zips:
         keep = {Path(path).name for path in paths}
-        fresh_ids = {new_id for _, new_id in staged}
+        fresh_ids = {new_id for _, new_id in staged if new_id}
         for asset in assets:
             name = str(asset.get("name") or "")
             asset_id = asset.get("id")

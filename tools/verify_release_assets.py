@@ -66,10 +66,19 @@ def check(repo: str = DEFAULT_REPO, expect_build: str = "") -> list[str]:
 
     expected = expect_build or current_build_id()
     expected_zip = f"MailOffer-{expected}.zip"
-    if expected and any(name.lower().endswith(".zip") for name in assets):
+    zips = [name for name in assets if name.lower().endswith(".zip")]
+    if expected and zips:
         if expected_zip not in assets:
             problems.append(
                 f"releasen saknar {expected_zip} (har: {', '.join(assets) or 'inget'})"
+            )
+        # Flera zip-paket betyder att städningen inte kört. Det går att leva
+        # med (uppdateraren väljer rätt via BUILD_ID), men det förvirrar och
+        # gör release-sidan dubbelt så stor.
+        if len(zips) > 1:
+            problems.append(
+                f"releasen har {len(zips)} zip-paket ({', '.join(zips)}) – bara "
+                f"{expected_zip} ska ligga kvar"
             )
     return problems
 
