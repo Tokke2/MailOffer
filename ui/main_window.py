@@ -197,7 +197,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 
 def theme_button_caption(resolved_mode: str) -> Tuple[str, str]:
@@ -1372,7 +1372,15 @@ class MainWindow(QMainWindow):
         parent.addWidget(toolbar_frame)
 
     def _refresh_dpi_assets(self) -> None:
-        """Uppdatera logotyp i fysiska enhetspixlar vid byte mellan skärmar med olika DPI."""
+        """Uppdatera logotyp i fysiska enhetspixlar vid byte mellan skärmar med olika DPI.
+
+        Anropas av ui/screen_fit vid skärm- och DPI-byten. Importen måste
+        ligga här: namnet fanns tidigare bara lokalt i _build_toolbar och
+        _refresh_tab_icons, så den här metoden kastade NameError – och felet
+        sväljdes tyst av screen_fit, vilket lämnade logotypen i fel skala.
+        """
+        from core.app_icon import get_logo_pixmap
+
         label = getattr(self, "_hero_logo_label", None)
         if label is None or not isinstance(self, QWidget):
             return
