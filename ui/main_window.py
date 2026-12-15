@@ -6211,6 +6211,39 @@ class MainWindow(QMainWindow):
         btn_refresh.clicked.connect(self._refresh_log)
         buttons.addWidget(btn_refresh)
 
+        # (#F61) Ett klick ska räcka för att få hela loggtexten i urklipp –
+        # tre filer, tydliga rubriker och context, redo att klistras in i ett
+        # mejl eller ärende. Den maskerade varianten finns för situationer där
+        # texten ska delas utanför verkstaden.
+        self._btn_copy_all_logs = QPushButton("📋 Kopiera allt")
+        self._btn_copy_all_logs.setObjectName("copyAllLogsButton")
+        self._btn_copy_all_logs.setProperty("cssClass", "accent")
+        self._btn_copy_all_logs.setToolTip(
+            "Kopierar hela loggtexten (app.log, startup.log och errors.log) "
+            "till urklipp med rubriker och versionsinfo. Genväg: Ctrl+Shift+C."
+        )
+        self._btn_copy_all_logs.setAccessibleName("Kopiera all loggtext")
+        self._btn_copy_all_logs.setAccessibleDescription(
+            "Lägger hela loggtexten i urklipp så att den kan klistras in i ett mejl eller ärende."
+        )
+        self._btn_copy_all_logs.clicked.connect(self.copy_all_logs)
+        buttons.addWidget(self._btn_copy_all_logs)
+
+        self._btn_copy_all_logs_redacted = QPushButton("🔒 Kopiera utan adresser")
+        self._btn_copy_all_logs_redacted.setObjectName("copyAllLogsRedactedButton")
+        self._btn_copy_all_logs_redacted.setToolTip(
+            "Samma text, men e-postadresser maskeras (***@domän). "
+            "Namn, telefonnummer och kundtext maskeras inte – granska före delning."
+        )
+        self._btn_copy_all_logs_redacted.setAccessibleName("Kopiera all loggtext utan e-postadresser")
+        self._btn_copy_all_logs_redacted.setAccessibleDescription(
+            "Lägger hela loggtexten i urklipp med e-postadresser maskerade."
+        )
+        self._btn_copy_all_logs_redacted.clicked.connect(
+            lambda: self.copy_all_logs(redact=True)
+        )
+        buttons.addWidget(self._btn_copy_all_logs_redacted)
+
         btn_open = QPushButton("📂 Öppna dagens logg")
         btn_open.clicked.connect(self._open_log)
         buttons.addWidget(btn_open)
@@ -6240,6 +6273,13 @@ class MainWindow(QMainWindow):
 
         buttons.addStretch()
         layout.addLayout(buttons)
+
+        # Genvägen gäller bara på Loggar-fliken, så att Ctrl+Shift+C inte
+        # krockar med kopiering i formulärets textfält.
+        self._log_copy_shortcut = QShortcut(QKeySequence("Ctrl+Shift+C"), widget)
+        self._log_copy_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._log_copy_shortcut.activated.connect(self.copy_all_logs)
+        self._log_copy_shortcut.setEnabled(True)
         return widget
 
     def _set_log_view_mode(self, mode: str) -> None:
@@ -6281,6 +6321,60 @@ class MainWindow(QMainWindow):
         except Exception:
             log.exception('Kunde inte exportera felsökningsrapport')
             QMessageBox.warning(self, 'Felsökningsrapport', 'Kunde inte spara rapporten.')
+
+    def copy_all_logs(self, *, redact: bool = False) -> None:
+        """Kopiera hela loggtexten till urklipp (#F61).
+
+        Ett klick ska ge *allt* som behövs för felsökning: dagens aktiva
+        loggfiler (app.log, startup.log, errors.log) med rubriker, filstorlek,
+        version och bygg-id. Därför spolas loggen först – annars saknas de
+        sista raderna i urklippet – och sedan läses filerna av
+        ``core.log_copy.build_dump``.
+
+        Knappen får aldrig lämna användaren utan besked: misslyckas
+        kopieringen sägs det rakt ut, och den visade texten går alltid att
+        markera manuellt i rutan ovanför.
+        """
+        from core.log_copy import build_dump
+
+        try:
+            from core.logger import flush_logging
+
+            flush_logging()
+        except Exception:
+            log.debug("Kunde inte spola loggen före kopiering", exc_info=True)
+
+        try:
+            dump = build_dump(self._base_dir(), redacted=redact)
+        except Exception:
+            log.exception("Kunde inte bygga loggtext för kopiering")
+            self._status("Kunde inte läsa loggtexten – se felloggen.", "error")
+            return
+
+        clipboard = QApplication.clipboard()
+        if clipboard is None:  # pragma: no cover - Qt ger alltid ett objekt
+            self._status(
+                "Kunde inte komma åt urklipp – markera texten i rutan och kopiera manuellt.",
+                "warning",
+            )
+            return
+        try:
+            clipboard.setText(dump.text, QClipboard.Mode.Clipboard)
+        except Exception:
+            log.exception("Kunde inte kopiera loggtexten till urklipp")
+            self._status(
+                "Kunde inte kopiera till urklipp – markera texten i rutan och kopiera manuellt.",
+                "warning",
+            )
+            return
+
+        log.info(
+            "Loggtext kopierad till urklipp: %d tecken, %d filer, maskerad=%s",
+            dump.chars,
+            len(dump.files),
+            redact,
+        )
+        self._status(dump.status_line(), "success")
 
     def _refresh_log(self) -> None:
         from datetime import date as _date

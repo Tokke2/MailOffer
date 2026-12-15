@@ -31,6 +31,10 @@ rättighetsinnehavares villkor. Licens: se `LICENSE`.
   `.data/addressbook_pin.json`
 - 📄 **Kontaktlista som PDF** – tryckvänlig lista för pärmen, skapad
   lokalt utan molntjänst
+- 🧰 **Felsökning i Loggar-fliken** – **📋 Kopiera allt** lägger hela
+  loggtexten (`app.log`, `startup.log`, `errors.log`) i urklipp med version
+  och bygg-id, eller maskerad (`***@domän`) med **🔒 Kopiera utan adresser**.
+  Genväg: `Ctrl+Shift+C`
 - 🔄 **Uppdatering från GitHub Releases** – verifieras med SHA-256 innan
   något installeras; sparade uppgifter rörs aldrig
 - 🌐 Gränssnitt på svenska/engelska, systembricka och autostart

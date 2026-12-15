@@ -3013,3 +3013,8 @@ Användaren valde från redan-valda: tema-knapp (§34 #6) och tydligare
 - Skarp QSS och typografi (`PreferAntialias | PreferQuality`, `PreferFullHinting` i Windows, 10,5 pt), enkla och högkontrast-kolumnrubriker med sidlinjer, rektangulära tabell-/trädceller, maxtak för automatisk kolumnbredd med fulltext-tooltip samt adaptiv 1-/2-kolumnslayout i Steg 2 (`< 880 px`) och flerskärmssäker geometriåterställning (inklusive negativa skärmkoordinater).
 - Begränsade LRU-/FIFO-cachar för mallregex, mallskanning, signaturlogotyp, live-förhandsvisning och sändhistorik; debouncad förhandsvisning/sökning; `VeryCoarseTimer` i dolt läge och reducerat tomgångsarbete i felloggsamlaren.
 - 25 nya nischförslag (Omgång 2) tillagda i `docs/25-produktforslag.md`. Version 1.0.0, bygg 2026102360.
+
+### V7.67 – "Kopiera allt" i Loggar-fliken
+- `core/log_copy.py` bygger **en** text av dagens aktiva loggar (`app.log`, `startup.log`, `errors.log`) med rubrik, filstorlek, version och bygg-id; högst 2 MiB per fil och bara filens slut.
+- Knapparna **📋 Kopiera allt** och **🔒 Kopiera utan adresser** i Loggar-fliken, plus `Ctrl+Shift+C` som bara gäller där. UTF-16/CRLF från Windows-startkedjan normaliseras.
+- Adressmaskeringen behåller domänen; namn, telefonnummer och kundtext maskeras inte och rubriken säger det. Version 1.0.0, bygg 2026102405.

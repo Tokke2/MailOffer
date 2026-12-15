@@ -166,6 +166,17 @@ De här fyra modulerna finns för att skydda data som användaren inte kan åter
   frågan visas så snart fönstret syns – exakt **en gång per release**
   (`_pending_update_prompted`), aldrig medan appen ligger i trayen.
   En ny release nollställer flaggan så att frågan kan ställas igen.
+- **Hela loggtexten ska gå att kopiera med ett klick** (`core/log_copy.py`,
+  `#F61`). Knappen **📋 Kopiera allt** i Loggar-fliken lägger `app.log`,
+  `startup.log` och `errors.log` i urklipp som **en** text med rubriker,
+  filstorlek, version och bygg-id – så att en felsökning kan klistras in i ett
+  mejl eller ärende utan att tre filer öppnas manuellt. Reglerna:
+  `flush_logging()` **före** läsning (annars saknas de sista raderna), högst
+  `MAX_FILE_BYTES = 2 MiB` per fil (bara filens slut), saknade eller oläsbara
+  filer hoppas över i stället för att kasta, och knappen får **aldrig** lämna
+  en tom statusrad. **🔒 Kopiera utan adresser** maskerar e-postadresser
+  (`***@domän`) – ingenting mer, och texten säger det rakt ut. `Ctrl+Shift+C`
+  gäller bara på Loggar-fliken (`WidgetWithChildrenShortcut`), aldrig globalt.
 - **Byggstämpeln är sanningen om vad som körs.** Rapporterar appen en
   äldre `BUILD_ID` efter en installation är det ett fel som ska undersökas
   – aldrig förklaras bort med "samma version".

@@ -39,6 +39,7 @@ SUGGESTIONS: dict[str, tuple[str, list[str]]] = {
     "F58": ("Kontaktens historik i kortet", ["contact_history", "_build_history_box"]),
     "F59": ("Läsbara namn på ikonknappar", ["setAccessibleName", "setAccessibleDescription"]),
     "F60": ("Ämnesförslag från historiken", ["subject_suggestions", "_refresh_subject_suggestions"]),
+    "F61": ("Kopiera hela loggtexten", ["build_dump", "copy_all_logs"]),
     # Tidigare omgångar – kontrolleras också, så listan hålls ärlig.
     "F24": ("Ångra i kontaktboken", ["undo_delete", "UndoSlot"]),
     "F38": ("Export/import av inställningar", ["settings_transfer", "_export_settings_ui"]),

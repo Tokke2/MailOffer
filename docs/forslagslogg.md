@@ -75,9 +75,17 @@ Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, i
 9. **`#F59` – Läsbara namn på alla ikonknappar**: Varje knapp som bara visar en symbol (🔄, 📋, ⚙) får ett `accessibleName`, ett verktygstips och en text för skärmläsare, så att appen går att använda med NVDA/Narrator och inte bara med mus.
 10. **`#F60` – Ämnesförslag från tidigare utskick**: När ämnesfältet fokuseras visas de senaste 10 ämnesraderna som förslag, så att en återkommande förfrågan får samma formulering som förra gången utan att skrivas om.
 
-### Status efter BUILD 2026102404 (2026-11-24)
+## Tillägg `#F61` – beställd direkt i chatten (2026-11-24)
 
-Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar. `tools/check_suggestions_status.py` svarar **14 byggda · 0 öppna**.
+`#F61` kom som ett eget önskemål mellan omgångarna. Den står därför som punktlista
+utanför tio-grupperna (regeln om tio nya per omgång gäller fortfarande), och
+Omgång 13 börjar på `#F62`.
+
+- **`#F61` – "Kopiera allt" i Loggar-fliken**: En knapp kopierar hela loggtexten – `app.log`, `startup.log` och `errors.log` – till urklipp med rubriker, filstorlek, version och bygg-id, så att en felsökning kan klistras in i ett mejl eller ärende utan att tre filer öppnas och kopieras var för sig. En andra knapp maskerar e-postadresser (`***@domän`) före kopiering, och `Ctrl+Shift+C` gör samma sak på Loggar-fliken.
+
+### Status efter BUILD 2026102405 (2026-11-24)
+
+Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **15 byggda · 0 öppna**.
 
 | Id | Byggt i | Var |
 |---|---|---|
@@ -93,5 +101,6 @@ Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigar
 | `#F60` | `2026102404` | `core/subject_suggestions.py` + completer på ämnesfältet |
 | `#F24` | `2026102404` | `core/undo_slot.py` + "↩️ Ångra" i adressboken |
 | `#F38` | `2026102404` | `core/settings_transfer.py` + kort i Inställningar |
+| `#F61` | `2026102405` | `core/log_copy.py` + "📋 Kopiera allt" i Loggar-fliken |
 
-Nästa förslagsomgång blir `#F61`–`#F70` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.
+Nästa förslagsomgång blir `#F62`–`#F71` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.

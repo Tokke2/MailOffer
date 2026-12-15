@@ -11,6 +11,7 @@ källkod, så sökningen hittade sig själv och alla 14 förslag såg byggda ut.
 """
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -70,6 +71,19 @@ class SuggestionCheckerTests(unittest.TestCase):
         logged = set(checker.logged_ids())
         for number in range(51, 61):
             self.assertIn(f"F{number}", logged, f"#F{number} saknas i loggen")
+
+    def test_directly_requested_feature_is_logged_and_built(self) -> None:
+        """#F61 beställdes direkt i chatten – den ska stå i loggen och vara byggd."""
+        ledger = (Path(__file__).resolve().parents[1] / "docs" / "forslagslogg.md").read_text(
+            encoding="utf-8"
+        )
+        bullets = re.findall(r"^-\s+\*\*`#(F\d{2,})`", ledger, re.MULTILINE)
+        numbered = re.findall(r"^\d+\.\s+\*\*`#(F\d{2,})`", ledger, re.MULTILINE)
+        self.assertEqual(bullets.count("F61"), 1, "#F61 ska stå som en punkt, inte flera")
+        self.assertNotIn("F61", numbered, "direktbeställda punkter får inte fylla ut en tio-grupp")
+        self.assertIn("F61", set(checker.logged_ids()))
+        results = checker.evaluate({"F61": checker.SUGGESTIONS["F61"]})
+        self.assertTrue(results[0]["built"], results[0]["missing"])
 
 
 if __name__ == "__main__":
