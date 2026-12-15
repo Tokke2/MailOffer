@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""(#F61) "Kopiera allt" – hela loggtexten till urklipp med ett klick.
+"""(#F61) "Kopiera dagens loggar" – alla dagens rader, inget annat.
 
 Testerna täcker det som annars går sönder tyst: att alla tre aktiva loggar
-kommer med, att UTF-16 och CRLF från Windows-startkedjan blir läsbar text,
-att en enorm logg avkortas i stället för att fylla urklippet, att arkivet är
-opt-in och att den maskerade varianten verkligen tar bort e-postadresserna.
+kommer med, att rader från tidigare dygn filtreras bort (även ur errors.log,
+som samlar öppna fel över flera dagar), att dagens roterade rader följer med
+medan äldre arkivdagar lämnas utanför, att UTF-16 och CRLF från
+Windows-startkedjan blir läsbar text och att den maskerade varianten
+verkligen tar bort e-postadresserna.
 """
 from __future__ import annotations
 
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import log_copy  # noqa: E402
 from core.version import BUILD_ID  # noqa: E402
 
+TODAY = date(2026, 11, 24)
+YESTERDAY = date(2026, 11, 23)
+LAST_WEEK = date(2026, 11, 17)
 STAMP = datetime(2026, 11, 24, 14, 7)
 
 
@@ -29,45 +34,132 @@ def _write(path: Path, text: str, encoding: str = "utf-8") -> Path:
     return path
 
 
+def _dump(base: Path, **kwargs):
+    kwargs.setdefault("today", TODAY)
+    kwargs.setdefault("now", STAMP)
+    return log_copy.build_dump(base, **kwargs)
+
+
 class LogDumpTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.base = Path(self._tmp.name)
         self.logs = self.base / "logs"
-        _write(self.logs / "app.log", "2026-11-24 10:00:00 | INFO | start\n")
-        _write(self.logs / "errors.log", "2026-11-24 10:01:00 | ERROR | något gick fel\n")
+        _write(
+            self.logs / "app.log",
+            f"{TODAY.isoformat()} 10:00:00 | INFO | start\n"
+            f"{TODAY.isoformat()} 10:01:00 | INFO | skickar\n"
+            f"{YESTERDAY.isoformat()} 23:59:00 | INFO | gårdagens rad\n",
+        )
+        _write(
+            self.logs / "errors.log",
+            "OPEN ERRORS — active unfixed errors.\n"
+            # Post som fortfarande inträffar idag – hör hemma i dagens logg.
+            f"\n=== ID abc | source=app.log | first={LAST_WEEK} 09:00 | last={TODAY} 10:02 | count=2 ===\n"
+            f"{TODAY.isoformat()} 10:02:00 | ERROR | något gick fel idag\n"
+            # Post som inte setts sedan i förra veckan – hör inte hit.
+            f"\n=== ID def | source=app.log | first={LAST_WEEK} 08:00 | last={LAST_WEEK} 08:05 | count=1 ===\n"
+            f"{LAST_WEEK.isoformat()} 08:05:00 | ERROR | gammalt fel som inte återkommit\n",
+        )
         (self.logs / "startup.log").write_bytes(
-            "Launcher started\r\nPython ok\r\n".encode("utf-16-le")
+            f"{TODAY.isoformat()} 09:59:00 | Launcher started\r\n"
+            f"{TODAY.isoformat()} 09:59:01 | Python ok\r\n".encode("utf-16-le")
         )
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    # ── vad som ingår ─────────────────────────────────────────────
     def test_all_three_active_logs_are_included(self) -> None:
-        dump = log_copy.build_dump(self.base, now=STAMP)
+        dump = _dump(self.base)
         self.assertEqual([p.name for p in dump.files], ["app.log", "startup.log", "errors.log"])
         for name in ("app.log", "startup.log", "errors.log"):
             self.assertIn(f"FIL: logs/{name}", dump.text)
-        self.assertIn("något gick fel", dump.text)
-        self.assertIn("2026-11-24 10:00:00 | INFO | start", dump.text)
+        self.assertIn("något gick fel idag", dump.text)
+        self.assertIn(f"{TODAY.isoformat()} 10:00:00 | INFO | start", dump.text)
 
-    def test_header_has_context_needed_for_troubleshooting(self) -> None:
-        dump = log_copy.build_dump(self.base, now=STAMP)
+    def test_header_says_today_only(self) -> None:
+        dump = _dump(self.base)
         self.assertIn("E-postofferten – loggtext för felsökning", dump.text)
+        self.assertIn(f"Urval: endast loggar från {TODAY.isoformat()}", dump.text)
         self.assertIn(f"Bygg: {BUILD_ID}", dump.text)
         self.assertIn("Kopierat: 2026-11-24 14:07 (lokal tid)", dump.text)
         self.assertIn("Sekretess:", dump.text)
         self.assertIn("Filer (3)", dump.text)
 
+    # ── bara idag ─────────────────────────────────────────────────
+    def test_yesterdays_lines_are_dropped(self) -> None:
+        dump = _dump(self.base)
+        self.assertNotIn("gårdagens rad", dump.text)
+        self.assertGreaterEqual(dump.dropped, 1)
+        self.assertIn("från tidigare dagar är inte med", dump.text)
+
+    def test_errors_log_keeps_only_entries_seen_today(self) -> None:
+        dump = _dump(self.base)
+        # Ett fel som fortfarande inträffar idag hör hemma i dagens logg –
+        # även om det först sågs förra veckan (first= är dess historia).
+        self.assertIn("något gick fel idag", dump.text)
+        self.assertIn("ID abc", dump.text)
+        # Ett fel som inte setts sedan i förra veckan gör det inte.
+        self.assertNotIn("ID def", dump.text)
+        self.assertNotIn("gammalt fel som inte återkommit", dump.text)
+        self.assertIn("post(er) från tidigare dagar", dump.text)
+
+    def test_errors_log_without_todays_entries_shows_a_note(self) -> None:
+        _write(
+            self.logs / "errors.log",
+            "OPEN ERRORS — active unfixed errors.\n"
+            f"\n=== ID old | source=app.log | first={LAST_WEEK} 08:00 | last={LAST_WEEK} 08:05 | count=1 ===\n"
+            f"{LAST_WEEK.isoformat()} 08:05:00 | ERROR | veckans gamla fel\n",
+        )
+        dump = _dump(self.base)
+        self.assertNotIn("veckans gamla fel", dump.text)
+        self.assertIn("Inga rader från idag", dump.text)
+
+    def test_todays_rotated_segment_is_included(self) -> None:
+        _write(
+            self.logs / "archive" / TODAY.isoformat() / "app.log",
+            f"{TODAY.isoformat()} 08:00:00 | INFO | roterad tidigare idag\n",
+        )
+        dump = _dump(self.base)
+        self.assertIn("roterad tidigare idag", dump.text)
+        self.assertEqual(len(dump.files), 4)
+
+    def test_older_archive_days_are_never_included(self) -> None:
+        _write(
+            self.logs / "archive" / YESTERDAY.isoformat() / "app.log",
+            f"{YESTERDAY.isoformat()} 12:00:00 | INFO | gammalt arkiv\n",
+        )
+        dump = _dump(self.base)
+        self.assertNotIn("gammalt arkiv", dump.text)
+        full = _dump(self.base, include_archive=True)
+        self.assertIn("gammalt arkiv", full.text)
+
+    def test_opt_out_keeps_everything(self) -> None:
+        dump = _dump(self.base, today_only=False)
+        self.assertIn("gårdagens rad", dump.text)
+        self.assertIn("Urval: alla loggfiler på disken", dump.text)
+        self.assertEqual(dump.dropped, 0)
+        self.assertFalse(dump.today_only)
+
+    def test_status_line_names_the_day(self) -> None:
+        dump = _dump(self.base)
+        line = dump.status_line()
+        self.assertTrue(line.startswith("📋 Dagens loggtext"))
+        self.assertIn(TODAY.isoformat(), line)
+        self.assertIn("3 filer", line)
+        self.assertIn("utanför urvalet", line)
+
+    # ── robusthet ─────────────────────────────────────────────────
     def test_utf16_and_crlf_are_normalised(self) -> None:
-        dump = log_copy.build_dump(self.base, now=STAMP)
+        dump = _dump(self.base)
         self.assertIn("Launcher started", dump.text)
         self.assertNotIn("\x00", dump.text)
         self.assertNotIn("\r\n", dump.text)
 
     def test_missing_files_are_skipped_and_reported(self) -> None:
         (self.logs / "startup.log").unlink()
-        dump = log_copy.build_dump(self.base, now=STAMP)
+        dump = _dump(self.base)
         self.assertEqual([p.name for p in dump.files], ["app.log", "errors.log"])
         self.assertIn("startup.log", dump.missing)
         self.assertIn("app.log", dump.text)
@@ -75,22 +167,21 @@ class LogDumpTests(unittest.TestCase):
     def test_missing_logs_directory_still_gives_text(self) -> None:
         empty = self.base / "tom"
         empty.mkdir()
-        dump = log_copy.build_dump(empty, now=STAMP)
+        dump = _dump(empty)
         self.assertEqual(dump.files, ())
         self.assertIn("inga loggfiler hittades", dump.text)
         self.assertIn("inga loggfiler", dump.status_line())
 
-    def test_status_line_is_never_empty(self) -> None:
-        dump = log_copy.build_dump(self.base, now=STAMP)
-        self.assertTrue(dump.status_line().startswith("📋"))
-        self.assertIn("3 filer", dump.status_line())
-        self.assertIn(str(dump.chars), dump.status_line())
-
     def test_huge_file_is_truncated_to_the_tail(self) -> None:
         big = self.logs / "app.log"
-        big.write_text("FÖRSTA RADEN\n" + ("x" * 79 + "\n") * 40000 + "SISTA RADEN\n", encoding="utf-8")
+        big.write_text(
+            f"{TODAY.isoformat()} 00:00:01 | INFO | FÖRSTA RADEN\n"
+            + "".join(f"{TODAY.isoformat()} 00:00:02 | INFO | {'x' * 60}\n" for _ in range(40000))
+            + f"{TODAY.isoformat()} 23:59:59 | INFO | SISTA RADEN\n",
+            encoding="utf-8",
+        )
         self.assertGreater(big.stat().st_size, log_copy.MAX_FILE_BYTES)
-        dump = log_copy.build_dump(self.base, now=STAMP)
+        dump = _dump(self.base)
         self.assertTrue(dump.truncated)
         self.assertIn("endast de sista", dump.text)
         self.assertIn("SISTA RADEN", dump.text)
@@ -99,22 +190,18 @@ class LogDumpTests(unittest.TestCase):
 
     def test_clipboard_text_stays_below_a_sane_size(self) -> None:
         for name in ("app.log", "startup.log", "errors.log"):
-            (self.logs / name).write_text("y" * 5000 + "\n", encoding="utf-8")
-        dump = log_copy.build_dump(self.base, now=STAMP)
-        self.assertLess(dump.chars, 20000)
-
-    def test_archive_is_opt_in(self) -> None:
-        _write(self.logs / "archive" / "2026-11-20" / "app.log", "gammal rad\n")
-        without = log_copy.build_dump(self.base, now=STAMP)
-        self.assertNotIn("gammal rad", without.text)
-        with_archive = log_copy.build_dump(self.base, include_archive=True, now=STAMP)
-        self.assertIn("gammal rad", with_archive.text)
+            (self.logs / name).write_text(
+                "".join(f"{TODAY.isoformat()} 10:00:00 | INFO | rad {n}\n" for n in range(120)),
+                encoding="utf-8",
+            )
+        dump = _dump(self.base)
+        self.assertLess(dump.chars, 40000)
 
     def test_unreadable_file_does_not_break_the_dump(self) -> None:
         broken = self.logs / "errors.log"
         broken.unlink()
         broken.mkdir()  # en mapp där det ska vara en fil
-        dump = log_copy.build_dump(self.base, now=STAMP, files=[self.logs / "app.log", broken])
+        dump = _dump(self.base, files=[self.logs / "app.log", broken])
         self.assertIn("app.log", dump.text)
         self.assertIn("Kunde inte läsa", dump.text)
 
@@ -126,21 +213,21 @@ class RedactionTests(unittest.TestCase):
         self.logs = self.base / "logs"
         _write(
             self.logs / "app.log",
-            "2026-11-24 10:00:00 | INFO | skickat till kund@example.se\n",
+            f"{TODAY.isoformat()} 10:00:00 | INFO | skickat till kund@example.se\n",
         )
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def test_redacted_dump_hides_local_part_but_keeps_domain(self) -> None:
-        dump = log_copy.build_dump(self.base, redacted=True, now=STAMP)
+        dump = _dump(self.base, redacted=True)
         self.assertNotIn("kund@example.se", dump.text)
         self.assertIn("***@example.se", dump.text)
         self.assertTrue(dump.redacted)
         self.assertIn("utan e-postadresser", dump.status_line())
 
     def test_raw_dump_keeps_addresses_for_local_troubleshooting(self) -> None:
-        dump = log_copy.build_dump(self.base, now=STAMP)
+        dump = _dump(self.base)
         self.assertIn("kund@example.se", dump.text)
 
     def test_redact_helper_is_idempotent(self) -> None:
@@ -171,13 +258,13 @@ class ButtonWiringTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-    def test_copy_button_exists_in_the_log_tab(self) -> None:
-        self.assertIn('QPushButton("📋 Kopiera allt")', self.source)
+    def test_copy_button_is_scoped_to_today(self) -> None:
+        self.assertIn('QPushButton("📋 Kopiera dagens loggar")', self.source)
         self.assertIn('copyAllLogsButton', self.source)
         self.assertIn("self.copy_all_logs", self.source)
 
     def test_redacted_variant_exists(self) -> None:
-        self.assertIn('QPushButton("🔒 Kopiera utan adresser")', self.source)
+        self.assertIn('QPushButton("🔒 Dagens utan adresser")', self.source)
         self.assertIn("copy_all_logs(redact=True)", self.source)
 
     def test_handler_flushes_and_reports(self) -> None:

@@ -176,11 +176,15 @@ Två saker som alltid måste vara sanna, för att en uppdatering som "ser klar u
   frågan visas så snart fönstret syns – exakt **en gång per release**
   (`_pending_update_prompted`), aldrig medan appen ligger i trayen.
   En ny release nollställer flaggan så att frågan kan ställas igen.
-- **Hela loggtexten ska gå att kopiera med ett klick** (`core/log_copy.py`,
-  `#F61`). Knappen **📋 Kopiera allt** i Loggar-fliken lägger `app.log`,
-  `startup.log` och `errors.log` i urklipp som **en** text med rubriker,
-  filstorlek, version och bygg-id – så att en felsökning kan klistras in i ett
-  mejl eller ärende utan att tre filer öppnas manuellt. Reglerna:
+- **Dagens loggtext ska gå att kopiera med ett klick** (`core/log_copy.py`,
+  `#F61`). Knappen **📋 Kopiera dagens loggar** i Loggar-fliken lägger
+  `app.log`, `startup.log` och `errors.log` – samt rader som redan roterats
+  till `logs/archive/<dagens datum>/` – i urklipp som **en** text med rubriker,
+  filstorlek, version och bygg-id. Urvalet är **endast dagens rader**: äldre
+  dygn filtreras bort, även ur `errors.log`, och där avgör `last=`-datumet om
+  en post får följa med (ett fel som fortfarande inträffar idag hör hit, ett
+  som inte setts sedan i förrgår gör det inte). Äldre arkivdagar ingår aldrig.
+  Reglerna:
   `flush_logging()` **före** läsning (annars saknas de sista raderna), högst
   `MAX_FILE_BYTES = 2 MiB` per fil (bara filens slut), saknade eller oläsbara
   filer hoppas över i stället för att kasta, och knappen får **aldrig** lämna

@@ -37,9 +37,10 @@ rättighetsinnehavares villkor. Licens: se `LICENSE`.
 - 🧪 **Autostart som testar sig själv** – "Testa autostart nu…" kör exakt det
   registrerade kommandot och kräver ett kvitto tillbaka, i stället för att
   bara titta i registret
-- 🧰 **Felsökning i Loggar-fliken** – **📋 Kopiera allt** lägger hela
-  loggtexten (`app.log`, `startup.log`, `errors.log`) i urklipp med version
-  och bygg-id, eller maskerad (`***@domän`) med **🔒 Kopiera utan adresser**.
+- 🧰 **Felsökning i Loggar-fliken** – **📋 Kopiera dagens loggar** lägger
+  alla dagens rader (`app.log`, `startup.log`, `errors.log` och dagens
+  roterade rader) i urklipp med version och bygg-id – äldre dagar lämnas
+  utanför. **🔒 Dagens utan adresser** maskerar e-postadresser (`***@domän`).
   Genväg: `Ctrl+Shift+C`
 - 🔄 **Uppdatering från GitHub Releases** – verifieras med SHA-256 innan
   något installeras; sparade uppgifter rörs aldrig

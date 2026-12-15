@@ -6266,29 +6266,30 @@ class MainWindow(QMainWindow):
         # tre filer, tydliga rubriker och context, redo att klistras in i ett
         # mejl eller ärende. Den maskerade varianten finns för situationer där
         # texten ska delas utanför verkstaden.
-        self._btn_copy_all_logs = QPushButton("📋 Kopiera allt")
+        self._btn_copy_all_logs = QPushButton("📋 Kopiera dagens loggar")
         self._btn_copy_all_logs.setObjectName("copyAllLogsButton")
         self._btn_copy_all_logs.setProperty("cssClass", "accent")
         self._btn_copy_all_logs.setToolTip(
-            "Kopierar hela loggtexten (app.log, startup.log och errors.log) "
-            "till urklipp med rubriker och versionsinfo. Genväg: Ctrl+Shift+C."
+            "Kopierar ALLA dagens loggrader – app.log, startup.log, errors.log och "
+            "rader som roterats idag – till urklipp med rubriker och versionsinfo. "
+            "Äldre dagar lämnas utanför. Genväg: Ctrl+Shift+C."
         )
-        self._btn_copy_all_logs.setAccessibleName("Kopiera all loggtext")
+        self._btn_copy_all_logs.setAccessibleName("Kopiera dagens loggar")
         self._btn_copy_all_logs.setAccessibleDescription(
-            "Lägger hela loggtexten i urklipp så att den kan klistras in i ett mejl eller ärende."
+            "Lägger alla dagens loggrader i urklipp så att de kan klistras in i ett mejl eller ärende."
         )
         self._btn_copy_all_logs.clicked.connect(self.copy_all_logs)
         buttons.addWidget(self._btn_copy_all_logs)
 
-        self._btn_copy_all_logs_redacted = QPushButton("🔒 Kopiera utan adresser")
+        self._btn_copy_all_logs_redacted = QPushButton("🔒 Dagens utan adresser")
         self._btn_copy_all_logs_redacted.setObjectName("copyAllLogsRedactedButton")
         self._btn_copy_all_logs_redacted.setToolTip(
-            "Samma text, men e-postadresser maskeras (***@domän). "
+            "Samma dagens loggtext, men e-postadresser maskeras (***@domän). "
             "Namn, telefonnummer och kundtext maskeras inte – granska före delning."
         )
-        self._btn_copy_all_logs_redacted.setAccessibleName("Kopiera all loggtext utan e-postadresser")
+        self._btn_copy_all_logs_redacted.setAccessibleName("Kopiera dagens loggar utan e-postadresser")
         self._btn_copy_all_logs_redacted.setAccessibleDescription(
-            "Lägger hela loggtexten i urklipp med e-postadresser maskerade."
+            "Lägger alla dagens loggrader i urklipp med e-postadresser maskerade."
         )
         self._btn_copy_all_logs_redacted.clicked.connect(
             lambda: self.copy_all_logs(redact=True)
@@ -6374,13 +6375,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, 'Felsökningsrapport', 'Kunde inte spara rapporten.')
 
     def copy_all_logs(self, *, redact: bool = False) -> None:
-        """Kopiera hela loggtexten till urklipp (#F61).
+        """Kopiera dagens loggtext till urklipp (#F61).
 
-        Ett klick ska ge *allt* som behövs för felsökning: dagens aktiva
-        loggfiler (app.log, startup.log, errors.log) med rubriker, filstorlek,
-        version och bygg-id. Därför spolas loggen först – annars saknas de
-        sista raderna i urklippet – och sedan läses filerna av
-        ``core.log_copy.build_dump``.
+        Ett klick ska ge **alla dagens loggrader och ingenting annat**:
+        ``app.log``, ``startup.log``, ``errors.log`` samt rader som redan
+        roterats till ``logs/archive/<dagens datum>/``. Rader från tidigare
+        dygn filtreras bort (även ur ``errors.log``, som samlar öppna fel över
+        flera dagar) med rubriker, filstorlek, version och bygg-id. Därför
+        spolas loggen först – annars saknas de sista raderna i urklippet – och
+        sedan läses filerna av ``core.log_copy.build_dump``.
 
         Knappen får aldrig lämna användaren utan besked: misslyckas
         kopieringen sägs det rakt ut, och den visade texten går alltid att

@@ -3014,10 +3014,11 @@ Användaren valde från redan-valda: tema-knapp (§34 #6) och tydligare
 - Begränsade LRU-/FIFO-cachar för mallregex, mallskanning, signaturlogotyp, live-förhandsvisning och sändhistorik; debouncad förhandsvisning/sökning; `VeryCoarseTimer` i dolt läge och reducerat tomgångsarbete i felloggsamlaren.
 - 25 nya nischförslag (Omgång 2) tillagda i `docs/25-produktforslag.md`. Version 1.0.0, bygg 2026102360.
 
-### V7.67 – "Kopiera allt" i Loggar-fliken
-- `core/log_copy.py` bygger **en** text av dagens aktiva loggar (`app.log`, `startup.log`, `errors.log`) med rubrik, filstorlek, version och bygg-id; högst 2 MiB per fil och bara filens slut.
-- Knapparna **📋 Kopiera allt** och **🔒 Kopiera utan adresser** i Loggar-fliken, plus `Ctrl+Shift+C` som bara gäller där. UTF-16/CRLF från Windows-startkedjan normaliseras.
-- Adressmaskeringen behåller domänen; namn, telefonnummer och kundtext maskeras inte och rubriken säger det. Version 1.0.0, bygg 2026102405.
+### V7.67 – "Kopiera dagens loggar" i Loggar-fliken
+- `core/log_copy.py` bygger **en** text av **dagens** loggar (`app.log`, `startup.log`, `errors.log` + `logs/archive/<dagens datum>/`) med rubrik, filstorlek, version och bygg-id; högst 2 MiB per fil och bara filens slut.
+- Urvalet är endast dagens rader: äldre dygn filtreras bort. `errors.log` filtreras per post på `last=`-datum (fel som setts idag följer med, äldre gör det inte) och antalet bortvalda poster anges i texten. Äldre arkivdagar ingår aldrig.
+- Knapparna **📋 Kopiera dagens loggar** och **🔒 Dagens utan adresser** i Loggar-fliken, plus `Ctrl+Shift+C` som bara gäller där. UTF-16/CRLF från Windows-startkedjan normaliseras.
+- Adressmaskeringen behåller domänen; namn, telefonnummer och kundtext maskeras inte och rubriken säger det. Version 1.0.0, bygg 2026102405; urvalet ändrat till endast dagens loggar i bygg 2026102407.
 
 ### V7.68 – verifierad omstart efter uppdatering och autostart som testar sig själv
 - `core/relaunch.py`: kvitto före omstart (förväntad build läses ur `core/version.py` på disk), hjärtpuls per instans, startkedja med fyra reservvägar och spärr för övervakaren. `main.pyw` loggar `RELAUNCH OK/FEL` vid start.

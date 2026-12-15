@@ -9,9 +9,19 @@ fick användaren öppna ``logs/`` i Utforskaren, leta upp tre filer, öppna dem
 och kopiera var för sig – och glömde nästan alltid ``startup.log`` eller
 ``errors.log``. Resultatet blev en halv bild och en extra fråga.
 
-Här byggs **en** text av alla dagens aktiva loggfiler, med rubriker, filstorlek
-och lite kontext (version, bygg, tid, dator). Hela modulen är Qt-oberoende så
-att den kan testas utan PyQt6.
+Här byggs **en** text av **dagens** loggar – alla dagens rader och ingenting
+annat. Det betyder tre saker:
+
+* ``logs/app.log``, ``logs/startup.log`` och ``logs/errors.log`` läses, men
+  varje fil filtreras till dagens datum. ``errors.log`` samlar **alla** öppna
+  fel och kan därför innehålla rader från tidigare dagar – de tas inte med.
+* Loggarna roterar vid midnatt och när en fil blir stor. Rader som redan
+  flyttats till ``logs/archive/<dagens datum>/`` **är** dagens loggar och
+  följer därför med, medan äldre dagar i arkivet lämnas utanför.
+* Övriga dagar finns kvar i ``logs/archive/`` för den som behöver dem – men de
+  hör inte hemma i ett urklipp som ska förklara "vad hände idag".
+
+Hela modulen är Qt-oberoende så att den kan testas utan PyQt6.
 
 Hårda regler
 ------------
@@ -30,11 +40,12 @@ from __future__ import annotations
 import platform
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 from core.daily_logs import daily_active_log_names
+from core.log_archive import filter_today_log_text
 from core.version import BUILD_ID, __version__ as APP_VERSION
 
 #: Max antal byte som läses per loggfil (den sista delen av filen).
@@ -118,16 +129,37 @@ def read_tail(path: Path, max_bytes: int = MAX_FILE_BYTES) -> Tuple[str, bool, i
     return (_decode(data, utf16=utf16), truncated, size)
 
 
-def log_files(base_dir, *, include_archive: bool = False) -> List[Path]:
-    """Dagens aktiva loggfiler (och valfritt de senaste arkiverade)."""
-    from pathlib import Path as _Path
+def today_archive_files(base_dir, *, today: Optional[date] = None) -> List[Path]:
+    """Rader som roterats **idag** – de är fortfarande dagens loggar."""
+    folder = Path(base_dir) / "logs" / "archive" / (today or date.today()).isoformat()
+    if not folder.is_dir():
+        return []
+    candidates = [
+        path
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+        and not path.is_symlink()
+        and path.suffix.lower() in ARCHIVE_SUFFIXES
+    ]
+    return candidates[:MAX_ARCHIVE_FILES]
 
-    folder = _Path(base_dir) / "logs"
+
+def log_files(
+    base_dir,
+    *,
+    include_archive: bool = False,
+    today: Optional[date] = None,
+    today_archive: bool = True,
+) -> List[Path]:
+    """Dagens aktiva loggfiler (+ dagens roterade rader, + valfritt äldre arkiv)."""
+    folder = Path(base_dir) / "logs"
     files: List[Path] = []
     for name in daily_active_log_names():
         candidate = folder / name
         if candidate.is_file() and not candidate.is_symlink():
             files.append(candidate)
+    if today_archive:
+        files.extend(today_archive_files(base_dir, today=today))
     if include_archive:
         archive = folder / "archive"
         if archive.is_dir():
@@ -155,6 +187,48 @@ def redact_emails(text: str) -> str:
     return _EMAIL_RE.sub(lambda match: "***@" + match.group(2), text)
 
 
+_ERROR_ENTRY = re.compile(r"^===\s*ID\s", re.MULTILINE)
+_ERROR_LAST = re.compile(r"last=(\d{4}-\d{2}-\d{2})")
+
+
+def filter_today_error_entries(text: str, *, today: Optional[date] = None) -> Tuple[str, int]:
+    """Behåll bara felloggens poster som **senast setts idag**.
+
+    ``errors.log`` listar *öppna* fel, inte dagens rader. Ett fel som först
+    sågs i förra veckan men fortfarande inträffar idag hör hemma i dagens
+    logg – ett fel som inte setts sedan i förrgår gör det inte. Därför
+    filtreras hela poster (``=== ID … last=ÅÅÅÅ-MM-DD …``) i stället för
+    enskilda rader.
+    """
+    day = (today or date.today()).isoformat()
+    if not text or "=== ID " not in text:
+        return text, 0
+    header: List[str] = []
+    blocks: List[List[str]] = []
+    current: Optional[List[str]] = None
+    for line in text.splitlines(keepends=True):
+        if _ERROR_ENTRY.match(line):
+            current = [line]
+            blocks.append(current)
+        elif current is None:
+            header.append(line)
+        else:
+            current.append(line)
+    if not blocks:
+        return text, 0
+    kept: List[str] = []
+    dropped = 0
+    for block in blocks:
+        match = _ERROR_LAST.search(block[0])
+        if match and match.group(1) >= day:
+            kept.append("".join(block))
+        else:
+            dropped += 1
+    if not kept:
+        return "", dropped
+    return "".join(header) + "".join(kept), dropped
+
+
 @dataclass(frozen=True)
 class LogDump:
     """Resultatet av :func:`build_dump` – texten plus vad som ingick."""
@@ -164,6 +238,9 @@ class LogDump:
     truncated: bool = False
     redacted: bool = False
     missing: Tuple[str, ...] = ()
+    today_only: bool = False
+    day: str = ""
+    dropped: int = 0
     extras: dict = field(default_factory=dict, compare=False)
 
     @property
@@ -177,7 +254,11 @@ class LogDump:
                 "📋 Loggtexten kopierad – men inga loggfiler fanns ännu "
                 "(de skapas vid första loggposten)."
             )
-        parts = [f"📋 All loggtext kopierad – {len(self.files)} filer, {self.chars} tecken"]
+        scope = "Dagens loggtext" if self.today_only else "All loggtext"
+        when = f" ({self.day})" if self.today_only and self.day else ""
+        parts = [f"📋 {scope}{when} kopierad – {len(self.files)} filer, {self.chars} tecken"]
+        if self.dropped:
+            parts.append(f"{self.dropped} äldre rader utanför urvalet")
         if self.redacted:
             parts.append("utan e-postadresser")
         if self.truncated:
@@ -185,10 +266,18 @@ class LogDump:
         return " · ".join(parts)
 
 
-def _header(files: Sequence[Path], base_dir: Path, *, redacted: bool, now: Optional[datetime]) -> List[str]:
+def _header(
+    files: Sequence[Path],
+    base_dir: Path,
+    *,
+    redacted: bool,
+    now: Optional[datetime],
+    day: Optional[date] = None,
+) -> List[str]:
     stamp = (now or datetime.now()).strftime("%Y-%m-%d %H:%M")
     lines = [
         "E-postofferten – loggtext för felsökning",
+        f"Urval: endast loggar från {day.isoformat()} (dagens loggar)" if day else "Urval: alla loggfiler på disken",
         f"Kopierat: {stamp} (lokal tid)",
         f"Version: {APP_VERSION} · Bygg: {BUILD_ID}",
         f"Dator: {platform.platform()} · Python {platform.python_version()}",
@@ -212,7 +301,13 @@ def _header(files: Sequence[Path], base_dir: Path, *, redacted: bool, now: Optio
     return lines
 
 
-def _section(path: Path, base_dir: Path) -> Tuple[List[str], bool]:
+def _section(
+    path: Path,
+    base_dir: Path,
+    *,
+    day: Optional[date] = None,
+) -> Tuple[List[str], bool, int]:
+    """En fil som avsnitt. ``day`` filtrerar bort rader från andra dygn."""
     text, truncated, size = read_tail(path)
     try:
         relative = str(path.relative_to(Path(base_dir)))
@@ -223,6 +318,14 @@ def _section(path: Path, base_dir: Path) -> Tuple[List[str], bool]:
         stamp = f" · ändrad {changed}"
     except OSError:  # pragma: no cover - racade filer
         stamp = ""
+    dropped = 0
+    if day is not None:
+        if "=== ID " in text:
+            text, dropped = filter_today_error_entries(text, today=day)
+        else:
+            kept = filter_today_log_text(text, today=day, default_date=day)
+            dropped = max(0, len(text.splitlines()) - len(kept.splitlines()))
+            text = kept
     lines = [
         _RULE,
         f"FIL: {relative} · {format_bytes(size)}{stamp}",
@@ -232,12 +335,21 @@ def _section(path: Path, base_dir: Path) -> Tuple[List[str], bool]:
         lines.append(
             f"[Filen är {format_bytes(size)} – endast de sista {format_bytes(MAX_FILE_BYTES)} togs med.]"
         )
+    if dropped:
+        lines.append(
+            f"[{dropped} post(er) från tidigare dagar är inte med – de finns i logs/archive/.]"
+        )
     # Radbrytningarna normaliseras så att texten ser likadan ut i ett mejl,
     # en terminal och ett ärende-system – Windows-loggar har CRLF.
     body = text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
-    lines.append(body if body else "[Filen är tom.]")
+    if body:
+        lines.append(body)
+    elif dropped:
+        lines.append("[Inga rader från idag i den här filen.]")
+    else:
+        lines.append("[Filen är tom.]")
     lines.append("")
-    return lines, truncated
+    return lines, truncated, dropped
 
 
 def build_dump(
@@ -247,21 +359,48 @@ def build_dump(
     now: Optional[datetime] = None,
     redacted: bool = False,
     files: Optional[Iterable[Path]] = None,
+    today_only: bool = True,
+    today: Optional[date] = None,
 ) -> LogDump:
-    """Bygg en komplett, kopieringsklar text av loggfilerna.
+    """Bygg en kopieringsklar text av **dagens** loggar.
+
+    ``today_only`` (standard) filtrerar bort rader från andra dygn och tar med
+    dagens roterade rader i ``logs/archive/<dagens datum>/``. Sätt den till
+    ``False`` för att få hela filerna – det används bara av test och av den som
+    uttryckligen vill ha allt.
 
     ``files`` finns för test och för att kunna kopiera en exakt lista; annars
     används dagens aktiva loggar (``app.log``, ``startup.log``, ``errors.log``).
     """
     base = Path(base_dir)
-    picked = list(files) if files is not None else log_files(base, include_archive=include_archive)
+    day = today or date.today()
+    picked = (
+        list(files)
+        if files is not None
+        else log_files(base, include_archive=include_archive, today=day, today_archive=today_only)
+    )
+    scope_day = day if today_only else None
 
-    lines = _header(picked, base, redacted=redacted, now=now)
+    def _is_old_archive(path: Path) -> bool:
+        """Filer under en *äldre* arkivdag filtreras inte – de är ett undantag."""
+        try:
+            relative = path.relative_to(base)
+        except ValueError:
+            return False
+        parts = relative.parts
+        if len(parts) < 3 or parts[0] != "logs" or parts[1] != "archive":
+            return False
+        return parts[2] != day.isoformat()
+
+    lines = _header(picked, base, redacted=redacted, now=now, day=scope_day)
     truncated = False
+    dropped = 0
     for path in picked:
-        section, cut = _section(Path(path), base)
+        file_day = None if _is_old_archive(Path(path)) else scope_day
+        section, cut, skipped = _section(Path(path), base, day=file_day)
         lines.extend(section)
         truncated = truncated or cut
+        dropped += skipped
 
     missing: List[str] = []
     if files is None:
@@ -277,6 +416,9 @@ def build_dump(
         truncated=truncated,
         redacted=redacted,
         missing=tuple(missing),
+        today_only=today_only,
+        day=day.isoformat() if today_only else "",
+        dropped=dropped if today_only else 0,
         extras={"include_archive": include_archive},
     )
 
@@ -287,8 +429,10 @@ __all__ = [
     "MAX_FILE_BYTES",
     "LogDump",
     "build_dump",
+    "filter_today_error_entries",
     "format_bytes",
     "log_files",
     "read_tail",
     "redact_emails",
+    "today_archive_files",
 ]
