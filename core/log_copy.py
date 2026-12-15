@@ -296,7 +296,7 @@ def _header(
         lines.append("Sekretess: namn, telefonnummer och kundtext kan ändå förekomma – granska före delning.")
     else:
         lines.append("Sekretess: texten kan innehålla e-postadresser och kunduppgifter – granska före delning.")
-        lines.append("Tips: knappen \"Kopiera utan adresser\" maskerar e-postadresser men inget annat.")
+        lines.append("Tips: knappen \"Dagens utan adresser\" maskerar e-postadresser men inget annat.")
     lines.append("")
     return lines
 
