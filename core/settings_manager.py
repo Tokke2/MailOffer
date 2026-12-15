@@ -1441,7 +1441,15 @@ class SettingsManager:
         Returnerar en av:
           missing | correct | stale_console | stale_path | stale_args | different
         """
-        expected = self._norm_cmd(self._get_autostart_command())
+        # (#F62) Klassificeringen får ALDRIG kasta. Saknas t.ex.
+        # Starta EmailApp.vbs går det inte att bygga det förväntade
+        # kommandot – då är posten trasig (stale_path), inte ett undantag
+        # som får appens startkontroll att fallera.
+        try:
+            expected = self._norm_cmd(self._get_autostart_command())
+        except Exception:
+            log.debug("Kunde inte bygga förväntat autostartkommando", exc_info=True)
+            return "stale_path"
         if IS_WINDOWS and HAS_WINREG:
             current = self._read_run_value()
             if current is None:
@@ -1518,12 +1526,21 @@ class SettingsManager:
     def get_autostart_info(self) -> Dict[str, Any]:
         """Diagnostik för autostart (UI/logg). Rör aldrig andras poster."""
         classification = self.classify_autostart()
+        # (#F62) Även diagnostiken ska tåla en trasig installation: hellre en
+        # tom kommando-sträng plus orsaken än ett undantag i Inställningar.
+        command = ""
+        command_error = ""
+        try:
+            command = self._get_autostart_command()
+        except Exception as exc:
+            command_error = f"{type(exc).__name__}: {exc}"
         info: Dict[str, Any] = {
             "wanted": bool(self.get("autostart", False)),
             "os_blocked": self._windows_startup_blocked(),
             "os_enabled": self.is_autostart_enabled(),
             "classification": classification,
-            "command": self._get_autostart_command(),
+            "command": command,
+            "command_error": command_error,
             "pythonw": self._find_pythonw() if IS_WINDOWS else sys.executable,
             "script": str(self._script_path()),
             "vbs": str(self._vbs_launcher_path()),

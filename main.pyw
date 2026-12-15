@@ -167,6 +167,9 @@ except Exception:  # pragma: no cover – nödfall om core/version saknas
 IS_WINDOWS = sys.platform.startswith("win")
 IS_MACOS = sys.platform == "darwin"
 BACKGROUND_FLAGS = frozenset({"--background", "--minimized", "-background"})
+# (#F62) Sonderingsflaggan: autostartens eget kommando får bara skriva bevis
+# och avsluta – inget fönster, ingen låsning, ingen andra instans.
+AUTOSTART_PROBE_FLAG = "--autostart-probe"
 CREATE_NO_WINDOW = 0x08000000
 MIN_PYTHON_VERSION = (3, 10)
 
@@ -190,46 +193,15 @@ def setup_qt_runtime() -> None:
 def _find_pythonw() -> Optional[str]:
     """Hitta pythonw.exe (Windows – ingen konsol).
 
-    Sökkedja (v5.0): bredvid sys.executable → sys.base_prefix/prefix →
-    %LOCALAPPDATA%\\Programs\\Python\\Python3* → PATH.
+    Sökkedjan bor i ``core/relaunch.find_pythonw`` så att omstarten och
+    autostarten alltid väljer samma tolk.
     """
-    seen = set()
-    candidates = []
     try:
-        candidates.append(Path(sys.executable).with_name("pythonw.exe"))
-    except Exception:
-        pass
-    for prefix in (getattr(sys, "base_prefix", ""), getattr(sys, "prefix", "")):
-        if prefix:
-            candidates.append(Path(prefix) / "pythonw.exe")
-    local = os.getenv("LOCALAPPDATA") or ""
-    if local:
-        py_root = Path(local) / "Programs" / "Python"
-        try:
-            if py_root.is_dir():
-                for child in sorted(py_root.glob("Python3*"), reverse=True):
-                    candidates.append(child / "pythonw.exe")
-        except Exception:
-            pass
-    for candidate in candidates:
-        try:
-            key = str(candidate)
-            if key in seen:
-                continue
-            seen.add(key)
-            if candidate.is_file():
-                return key
-        except Exception:
-            continue
-    try:
-        import shutil
+        from core.relaunch import find_pythonw
 
-        found = shutil.which("pythonw.exe")
-        if found:
-            return found
+        return find_pythonw()
     except Exception:
-        pass
-    return None
+        return None
 
 
 def _should_start_hidden(background: bool, tray_available: bool) -> bool:
@@ -248,6 +220,21 @@ def _consume_background_flag(argv: list) -> bool:
             kept.append(arg)
     argv[:] = kept
     return background
+
+
+def _consume_probe_flag(argv: list) -> bool:
+    """(#F62) Ta bort --autostart-probe från argv och säg om den fanns."""
+    found = False
+    if not argv:
+        return False
+    kept = [argv[0]]
+    for arg in argv[1:]:
+        if arg == AUTOSTART_PROBE_FLAG:
+            found = True
+        else:
+            kept.append(arg)
+    argv[:] = kept
+    return found
 
 
 def _ensure_pythonw() -> None:
@@ -520,6 +507,30 @@ def main() -> None:
         "🚀 %s v%s startar på %s",
         APP_NAME, APP_VERSION, platform.platform(),
     )
+    # (#F62) Autostartens eget kommando har startat appen med --autostart-probe:
+    # skriv kvittot och avsluta direkt. Det är detta kvitto "Testa autostart"
+    # i Inställningar väntar på – hela kedjan OS-post → VBS → Python → appen
+    # är därmed bevisad, inte bara förmodad.
+    if _consume_probe_flag(sys.argv):
+        try:
+            from core import autostart_probe
+
+            written = autostart_probe.write_probe(
+                BASE_DIR,
+                build_id=BUILD_ID,
+                command=" ".join(sys.argv),
+                args=sys.argv,
+            )
+            log.info(
+                "AUTOSTART-PROBE: kvitto %s, bygg %s, tolk %s",
+                "skrivet" if written else "KUNDE INTE SKRIVAS",
+                BUILD_ID,
+                sys.executable,
+            )
+        except Exception:
+            log.exception("AUTOSTART-PROBE misslyckades")
+        return
+
     def combined_exception_hook(kind, value, tb):
         _diagnostics.critical("Unhandled exception after logger setup", exc_info=(kind, value, tb))
         handle_uncaught_exception(kind, value, tb)
@@ -608,6 +619,26 @@ def main() -> None:
                 "Kunde inte omkonfigurera logging från settings",
                 exc_info=True,
             )
+
+        # (#F62) Hjärtpuls + kvittens av en beställd omstart. Pulsen är det
+        # som bevisar för övervakaren (tools/relaunch_watch.py) att appen är
+        # tillbaka; kvittot säger i klartext om den bygg som ligger på disk
+        # efter uppdateringen verkligen körs nu.
+        try:
+            from core import relaunch as relaunch_mod
+
+            relaunch_mod.write_heartbeat(BASE_DIR, build_id=BUILD_ID, source="start")
+            verdict = relaunch_mod.verify_pending_relaunch(BASE_DIR, BUILD_ID)
+            if verdict.get("pending"):
+                if verdict.get("verified"):
+                    log.info("✅ %s", verdict.get("message"))
+                    relaunch_mod.append_startup_log(BASE_DIR, "RELAUNCH OK: " + str(verdict.get("message")))
+                else:
+                    log.error("❌ %s", verdict.get("message"))
+                    relaunch_mod.append_startup_log(BASE_DIR, "RELAUNCH FEL: " + str(verdict.get("message")))
+                    _diagnostics.error("Relaunch verification failed: %s", verdict.get("message"))
+        except Exception:
+            log.debug("Omstartskvittens kunde inte hanteras", exc_info=True)
 
         # Recovery
         recovery = init_recovery_manager(event_bus)
@@ -873,21 +904,41 @@ def main() -> None:
         # GitHub-uppdatering): starta ersättaren FÖRST NU, när
         # single-instance-låset ovan är släppt och allt är sparat.
         if os.environ.pop("EMAILAPP_RELAUNCH", "") == "1":
+            background_relaunch = os.environ.pop("EMAILAPP_RELAUNCH_BACKGROUND", "0") == "1"
             try:
-                script = Path(__file__).resolve()
-                exe = (_find_pythonw() if IS_WINDOWS else None) or sys.executable
-                relaunch_kwargs: dict = {
-                    "cwd": str(BASE_DIR),
-                    "close_fds": True,
-                    "stdin": subprocess.DEVNULL,
-                    "stdout": subprocess.DEVNULL,
-                    "stderr": subprocess.DEVNULL,
-                }
-                if IS_WINDOWS:
-                    relaunch_kwargs["creationflags"] = CREATE_NO_WINDOW
-                background_args = ["--background"] if os.environ.pop("EMAILAPP_RELAUNCH_BACKGROUND", "0") == "1" else []
-                command = (["wscript.exe", str(BASE_DIR / "Starta EmailApp.vbs")] if IS_WINDOWS else [exe, str(script)])
-                subprocess.Popen(command + background_args, **relaunch_kwargs)
+                from core import relaunch as relaunch_mod
+
+                pythonw = _find_pythonw() if IS_WINDOWS else None
+                ok, command, relaunch_errors = relaunch_mod.spawn_replacement(
+                    BASE_DIR,
+                    pythonw=pythonw,
+                    background=background_relaunch,
+                    executable=sys.executable,
+                )
+                if ok:
+                    log.info("Omstart: ny instans startad via %s", " ".join(command))
+                    relaunch_mod.append_startup_log(
+                        BASE_DIR, "RELAUNCH: ny instans startad via " + " ".join(command)
+                    )
+                else:
+                    log.error("Omstart misslyckades – alla startvägar föll: %s", " | ".join(relaunch_errors))
+                    relaunch_mod.append_startup_log(
+                        BASE_DIR, "RELAUNCH MISSLYCKADES: " + " | ".join(relaunch_errors)
+                    )
+                    relaunch_mod.notify_user(
+                        APP_NAME,
+                        "Appen kunde inte startas om automatiskt.\n\n"
+                        "Starta E-postofferten igen från Starta EmailApp.vbs.\n"
+                        "Teknisk information finns i logs\\startup.log.",
+                    )
+                # Övervakaren är sista reserven: den väntar på att den här
+                # processen dör, ger ersättaren tid att pulsa och startar
+                # appen själv om ingen hjärtpuls kommer. Utan den kan en
+                # misslyckad omstart lämna användaren utan program.
+                if not relaunch_mod.start_watchdog(
+                    BASE_DIR, pythonw=pythonw, wait_pid=os.getpid()
+                ):
+                    log.warning("Omstartens övervakare kunde inte startas")
             except Exception:
                 _diagnostics.exception("Kunde inte starta om appen")
 

@@ -79,11 +79,13 @@ class SuggestionCheckerTests(unittest.TestCase):
         )
         bullets = re.findall(r"^-\s+\*\*`#(F\d{2,})`", ledger, re.MULTILINE)
         numbered = re.findall(r"^\d+\.\s+\*\*`#(F\d{2,})`", ledger, re.MULTILINE)
-        self.assertEqual(bullets.count("F61"), 1, "#F61 ska stå som en punkt, inte flera")
-        self.assertNotIn("F61", numbered, "direktbeställda punkter får inte fylla ut en tio-grupp")
-        self.assertIn("F61", set(checker.logged_ids()))
-        results = checker.evaluate({"F61": checker.SUGGESTIONS["F61"]})
-        self.assertTrue(results[0]["built"], results[0]["missing"])
+        for key in ("F61", "F62"):
+            self.assertEqual(bullets.count(key), 1, f"#{key} ska stå som en punkt, inte flera")
+            self.assertNotIn(key, numbered, "direktbeställda punkter får inte fylla ut en tio-grupp")
+            self.assertIn(key, set(checker.logged_ids()))
+        results = checker.evaluate({key: checker.SUGGESTIONS[key] for key in ("F61", "F62")})
+        for row in results:
+            self.assertTrue(row["built"], row["missing"])
 
 
 if __name__ == "__main__":

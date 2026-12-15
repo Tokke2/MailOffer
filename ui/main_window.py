@@ -196,6 +196,7 @@ import platform
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -2520,9 +2521,32 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 log.debug("undantag ignorerat", exc_info=True)
             self._completed_update_worker = None
-        if (self._worker is not None and self._worker.isRunning()) or QApplication.activeModalWidget() is not None:
-            QTimer.singleShot(5000, self._finish_update_restart)
-            return
+        # (#F62) En beställd omstart får inte fastna i oändlig väntan: en
+        # pågående sändning eller en kvarglömd dialog ska fördröja omstarten,
+        # inte stoppa den för alltid. Efter två minuter startar vi ändå, och
+        # det står i loggen varför.
+        waiting_for_worker = self._worker is not None and self._worker.isRunning()
+        waiting_for_modal = QApplication.activeModalWidget() is not None
+        if waiting_for_worker or waiting_for_modal:
+            deadline = getattr(self, "_update_restart_deadline", None)
+            if deadline is None:
+                deadline = time.monotonic() + self.UPDATE_RESTART_MAX_WAIT_S
+                self._update_restart_deadline = deadline
+            if time.monotonic() < deadline:
+                QTimer.singleShot(5000, self._finish_update_restart)
+                return
+            log.warning(
+                "Omstarten väntade %s s på %s – startar ändå",
+                int(self.UPDATE_RESTART_MAX_WAIT_S),
+                "pågående sändning" if waiting_for_worker else "en öppen dialog",
+            )
+            modal = QApplication.activeModalWidget()
+            if modal is not None:
+                try:
+                    modal.close()
+                except Exception:
+                    log.debug("Kunde inte stänga modaldialogen före omstart", exc_info=True)
+        self._update_restart_deadline = None
         try:
             from core.update_session import save_session
             params = self._gather_send_params()
@@ -2537,15 +2561,9 @@ class MainWindow(QMainWindow):
                      "profile_id": params["sender_profile_id"], "tab": self.tabs.currentIndex()}
             save_session(self._update_session_path(), state)
         except Exception:
-            log.exception("Uppdaterad, men tyst omstart avbruten: kunde inte spara arbetsläget")
-            self._status(
-                tr(
-                    "update.restart_manual_hint",
-                    count=int(getattr(self, "_last_installed_file_count", 0) or 0),
-                ),
-                "warning",
-            )
-            return
+            # (#F62) Arbetsläget är en bekvämlighet – uppdateringen är klar och
+            # måste få startas om även om sessionsfilen inte kunde skrivas.
+            log.exception("Kunde inte spara arbetsläget före omstart – startar om ändå")
         os.environ["EMAILAPP_RELAUNCH_BACKGROUND"] = "1" if not self.isVisible() or self.isMinimized() else "0"
         # Automatisk omstart efter ALLA uppdateringar (standard på). Stängs
         # det av visar vi en tydlig uppmaning i stället för att tyst låta
@@ -2560,7 +2578,7 @@ class MainWindow(QMainWindow):
                 "warning",
             )
             return
-        self._restart_app()
+        self._restart_app(reason="update")
 
     def _restore_update_session(self):
         from core.update_session import read_session
@@ -2937,7 +2955,10 @@ class MainWindow(QMainWindow):
         if reply == QMessageBox.StandardButton.Yes:
             self._restart_app()
 
-    def _restart_app(self) -> None:
+    #: Hur länge en beställd omstart väntar på pågående arbete (sekunder).
+    UPDATE_RESTART_MAX_WAIT_S = 120
+
+    def _restart_app(self, reason: str = "manual") -> None:
         """Be main.pyw starta en ny instans EFTER att denna stängt rent.
 
         Sätter EMAILAPP_RELAUNCH=1 och avslutar event-loopen; städning
@@ -2950,6 +2971,36 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tr("app.window_title"), tr("restart.failed"))
             return
         os.environ["EMAILAPP_RELAUNCH"] = "1"
+        # (#F62) Skriv kvittot INNAN appen stänger. Den nya instansen läser
+        # det vid start och loggar om den förväntade builden – den som ligger
+        # på disk efter uppdateringen – verkligen kör. Utan kvitto skulle en
+        # omstart till gamla filer se ut som en lyckad uppdatering.
+        try:
+            from core import relaunch as relaunch_mod
+
+            expected = relaunch_mod.installed_build_id(self._base_dir()) or APP_BUILD_ID
+            relaunch_mod.write_pending_relaunch(
+                self._base_dir(),
+                expected_build=expected,
+                running_build=APP_BUILD_ID,
+                reason=reason,
+            )
+            log.info(
+                "Omstart begärd (%s): förväntar bygg %s, kör bygg %s",
+                reason,
+                expected,
+                APP_BUILD_ID,
+            )
+            # Övervakaren startas redan nu: den väntar på att den här
+            # processen dör och startar appen om ersättaren aldrig pulsar.
+            # På så sätt finns reserven även om avslutningen kraschar.
+            relaunch_mod.start_watchdog(
+                self._base_dir(),
+                pythonw=relaunch_mod.find_pythonw(),
+                wait_pid=os.getpid(),
+            )
+        except Exception:
+            log.debug("Kunde inte skriva omstartskvittot", exc_info=True)
         # Stängning till brickan får ALDRIG stoppa en beställd omstart
         # (t.ex. efter en uppdatering). Flaggan gör att closeEvent
         # accepterar stängningen i stället för att bara gömma fönstret.
@@ -7080,6 +7131,22 @@ class MainWindow(QMainWindow):
         startup_help = QPushButton('Kontrollera/reparera autostart…')
         startup_help.clicked.connect(self._check_desktop_startup)
         form.addRow('Startdiagnostik', startup_help)
+
+        # (#F62) Att posten "ser rätt ut" är inte samma sak som att den
+        # startar appen. Knappen kör exakt det registrerade kommandot med
+        # --autostart-probe och kräver ett kvitto tillbaka.
+        self._btn_test_autostart = QPushButton('Testa autostart nu…')
+        self._btn_test_autostart.setObjectName('testAutostartButton')
+        self._btn_test_autostart.setToolTip(
+            'Startar exakt det autostartkommando som är registrerat i Windows/OS '
+            'och kontrollerar att appen verkligen kommer igång. Tar upp till 90 sekunder.'
+        )
+        self._btn_test_autostart.setAccessibleName('Testa autostart nu')
+        self._btn_test_autostart.setAccessibleDescription(
+            'Kör det registrerade autostartkommandot och kontrollerar att appen startar.'
+        )
+        self._btn_test_autostart.clicked.connect(self._test_autostart)
+        form.addRow('Autostarttest', self._btn_test_autostart)
         # (v5.4) Ingen "Inkludera engelsk del" – språk styrs per mottagare
         return group
 
@@ -7110,6 +7177,104 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, 'Autostart – kontroll', status)
         except Exception as exc:
             QMessageBox.warning(self, 'Autostart', str(exc))
+
+    def _test_autostart(self) -> None:
+        """Bevisa att autostarten fungerar – på riktigt (#F62).
+
+        Knappen kör **exakt** det registrerade autostartkommandot med
+        ``--autostart-probe``. Den instansen skriver ett kvitto och avslutar
+        utan fönster, så testet varken öppnar ett extra program eller rör
+        användarens inställningar. Kommer inget kvitto tillbaka är det ett
+        ärligt nej – inte en gissning.
+        """
+        from core import autostart_probe
+
+        try:
+            info = self.settings.get_autostart_info()
+        except Exception:
+            log.exception("Kunde inte läsa autostartinformation")
+            QMessageBox.warning(self, 'Autostart – test', 'Kunde inte läsa autostartinställningen.')
+            return
+        command = str(info.get('command') or '')
+        if not command:
+            QMessageBox.warning(
+                self, 'Autostart – test',
+                'Ingen autostartpost finns att testa.\n\n'
+                'Slå på "Starta med systemet" (och kör "Kontrollera/reparera autostart") först.',
+            )
+            return
+        existing = getattr(self, '_autostart_probe_timer', None)
+        if existing is not None:
+            try:
+                existing.stop()
+            except RuntimeError:
+                self._autostart_probe_timer = None
+        outcome = autostart_probe.start_probe(
+            self._base_dir(), command=command, build_id=APP_BUILD_ID
+        )
+        if not outcome.get('ok'):
+            QMessageBox.warning(
+                self, 'Autostart – test',
+                'Kunde inte starta testet.\n\n' + str(outcome.get('error') or '') +
+                '\n\nKommando: ' + command,
+            )
+            return
+        since = float(outcome.get('since') or 0.0)
+        process = outcome.get('process')
+        elapsed_ms = {'value': 0}
+        timeout_ms = int(autostart_probe.DEFAULT_PROBE_TIMEOUT_S * 1000)
+        self._status('🧪 Testar autostarten – startar det registrerade kommandot…', 'info')
+        timer = QTimer(self)
+        timer.setInterval(400)
+        self._autostart_probe_timer = timer
+
+        def poll() -> None:
+            elapsed_ms['value'] += 400
+            result = autostart_probe.probe_result(
+                self._base_dir(), since=since, expect_build=APP_BUILD_ID
+            )
+            if result.get('answered'):
+                timer.stop()
+                try:
+                    timer.deleteLater()
+                except RuntimeError:
+                    log.debug("Autostartstestets timer var redan borta", exc_info=True)
+                self._autostart_probe_timer = None
+                if result.get('ok'):
+                    self._status('✅ Autostarten fungerar', 'success')
+                    QMessageBox.information(self, 'Autostart – test', str(result.get('message')))
+                else:
+                    self._status('⚠️ Autostarten startade fel build', 'warning')
+                    QMessageBox.warning(self, 'Autostart – test', str(result.get('message')))
+                return
+            if elapsed_ms['value'] >= timeout_ms:
+                timer.stop()
+                try:
+                    timer.deleteLater()
+                except RuntimeError:
+                    log.debug("Autostartstestets timer var redan borta", exc_info=True)
+                self._autostart_probe_timer = None
+                exit_code = None
+                try:
+                    if process is not None:
+                        exit_code = process.poll()
+                except Exception:
+                    exit_code = None
+                detail = (
+                    f'Testprocessen avslutades med kod {exit_code} utan att lämna kvitto.'
+                    if exit_code is not None
+                    else 'Testprocessen kör fortfarande men har inte lämnat kvitto.'
+                )
+                self._status('⚠️ Autostarten svarade inte', 'warning')
+                QMessageBox.warning(
+                    self, 'Autostart – test',
+                    'Autostarten svarade inte inom 90 sekunder.\n\n' + detail +
+                    '\n\nKommando: ' + command +
+                    '\n\nSe logs/startup.log och logs/app.log.',
+                )
+
+        timer.timeout.connect(poll)
+        timer.start()
 
     def _build_settings_group_sending(self) -> QGroupBox:
         group = QGroupBox("📤 Sändning")

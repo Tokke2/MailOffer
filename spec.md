@@ -3018,3 +3018,9 @@ Användaren valde från redan-valda: tema-knapp (§34 #6) och tydligare
 - `core/log_copy.py` bygger **en** text av dagens aktiva loggar (`app.log`, `startup.log`, `errors.log`) med rubrik, filstorlek, version och bygg-id; högst 2 MiB per fil och bara filens slut.
 - Knapparna **📋 Kopiera allt** och **🔒 Kopiera utan adresser** i Loggar-fliken, plus `Ctrl+Shift+C` som bara gäller där. UTF-16/CRLF från Windows-startkedjan normaliseras.
 - Adressmaskeringen behåller domänen; namn, telefonnummer och kundtext maskeras inte och rubriken säger det. Version 1.0.0, bygg 2026102405.
+
+### V7.68 – verifierad omstart efter uppdatering och autostart som testar sig själv
+- `core/relaunch.py`: kvitto före omstart (förväntad build läses ur `core/version.py` på disk), hjärtpuls per instans, startkedja med fyra reservvägar och spärr för övervakaren. `main.pyw` loggar `RELAUNCH OK/FEL` vid start.
+- `tools/relaunch_watch.py`: stdlib-övervakare som väntar på att den gamla processen dör, ger ersättaren 90 s att pulsa och startar annars appen själv – med felkodslogg och MessageBox som sista steg.
+- `core/autostart_probe.py` + knappen "Testa autostart nu…": kör exakt det registrerade autostartkommandot med `--autostart-probe` och kräver kvitto. `classify_autostart()`/`get_autostart_info()` kastar aldrig (stale_path/command_error).
+- `_finish_update_restart()` väntar högst 120 s och stoppas inte av att arbetsläget inte kan sparas. Version 1.0.0, bygg 2026102406.
