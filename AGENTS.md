@@ -159,6 +159,14 @@ Två saker som alltid måste vara sanna, för att en uppdatering som "ser klar u
 - **Klassificeringen får aldrig kasta.** `SettingsManager.classify_autostart()`/`get_autostart_info()` returnerar `stale_path` respektive `command_error` när t.ex. `Starta EmailApp.vbs` saknas – ett undantag där skulle stoppa hela startkontrollen. OS-blockering (StartupApproved) rapporteras men kringgås **aldrig**.
 - **En beställd omstart får inte vänta för evigt.** `_finish_update_restart()` väntar högst `UPDATE_RESTART_MAX_WAIT_S = 120` sekunder på pågående sändning/dialog, och ett misslyckat sessionsparande stoppar **inte** omstarten – arbetsläget är en bekvämlighet, uppdateringen är ett krav.
 
+## 19d. HÅRD REGEL – Luften ska komma från en skala, inte från lösa siffror (#F63)
+Gränssnittet ska andas, men aldrig på bekostnad av att allt syns utan scroll. Därför:
+
+- **En källa för avstånd.** All luft (sidmarginaler, sektionsavstånd, radavstånd, kontrollmått) hämtas från `ui/spacing.py`: `metrics()`, `page_margins()`, `group_margins()` och `control_paddings()`. Nya `setContentsMargins`/`setSpacing`-värden i `ui/main_window.py` eller QSS-mått i `ui/styles.py` ska läggas i skalan i stället för att skrivas som magiska tal.
+- **Nivån väljs, den gissas inte.** `air_level(width, height, text_scale, enabled=)` ger `compact` när fönstret är litet (<960×640) eller textskalan är ≥125 %, `airy` bara vid stor skärm (≥1280×820) med normal text, annars `normal`. `ui/main_window.py: _apply_air_spacing()` är den **enda** platsen som sätter luften; `resizeEvent` byter bara nivå när tröskeln faktiskt korsas.
+- **Skickaflödet är undantaget.** `_build_send_wizard_tab` behåller kompakta marginaler (`≤6` överkant, `setSpacing(≤8)`) och `_apply_air_spacing` får **aldrig** röra den fliken. `tests/test_layout_no_scroll.py` och `tests/test_airy_layout.py` vaktar detta – luften får inte återinföra scrollande.
+- **Avstängningen fungerar direkt.** Inställningen `airy_layout` (default `True`) slår av hela skalan utan omstart; avstängt läge ger alltid `compact`. `metrics()` returnerar en **kopia**, så en anropare kan inte förstöra skalan för nästa.
+
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 
 - **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen

@@ -203,6 +203,9 @@ def get_defaults() -> Dict[str, Any]:
         "language": "sv",
         # (#F51) Textskala i procent för hela appen (85–150, 100 = normal)
         "text_scale": 100,
+        # (#F63) Luft mellan rader och kort. På = nivån väljs automatiskt av
+        # fönsterstorlek och textskala; av = alltid kompakt.
+        "airy_layout": True,
 
         # Uppdateringar från GitHub Releases (v5.4) – schema oförändrad
         # (24), defaults-merge täcker gamla filer precis som tidigare

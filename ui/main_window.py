@@ -1207,6 +1207,9 @@ class MainWindow(QMainWindow):
         from ui.mouse_navigation import install_mouse_navigation
         install_mouse_navigation(self, self.tabs)
         self._restore_geo()
+        # (#F63) Luften sätts på ett enda ställe – efter att alla flikar,
+        # kort och formulär finns. Nivån väljs av fönsterstorlek + textskala.
+        self._apply_air_spacing(force=True)
 
         # (v5.4) Tyst GitHub-uppdateringssökning strax efter start
         # (respekterar auto_update_check, var tolfte timme).
@@ -1322,8 +1325,8 @@ class MainWindow(QMainWindow):
         toolbar_frame.setProperty("cssClass", "hero")
         from ui.responsive import WrapLayout
         toolbar = WrapLayout(toolbar_frame)
-        toolbar.setContentsMargins(14, 8, 14, 8)
-        toolbar.setSpacing(8)
+        toolbar.setContentsMargins(16, 10, 16, 10)
+        toolbar.setSpacing(10)
 
         dpr = (
             max(1.0, float(self.devicePixelRatioF() or 1.0))
@@ -1538,7 +1541,9 @@ class MainWindow(QMainWindow):
             "send", "contacts", "templates", "preview",
             "history", "logs", "settings",
         ]
-        self.tabs.addTab(self._build_send_wizard_tab(), tr("tab.send"))
+        # (#F63) Hålls som referens så att luften kan hoppa över skickaflödet.
+        self._send_wizard_tab = self._build_send_wizard_tab()
+        self.tabs.addTab(self._send_wizard_tab, tr("tab.send"))
         self.tabs.addTab(self._build_contacts_tab(), tr("tab.contacts"))
         self.tabs.addTab(self._build_template_tools_tab(), tr("tab.templates"))
 
@@ -5459,7 +5464,7 @@ class MainWindow(QMainWindow):
         # Fallback om extern kontaktflik inte är tillgänglig.
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setSpacing(8)
+        layout.setSpacing(12)
 
         top = QHBoxLayout()
         self._contacts_search = QLineEdit()
@@ -5744,7 +5749,7 @@ class MainWindow(QMainWindow):
     def _build_history_tab(self) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setSpacing(8)
+        layout.setSpacing(12)
 
         header = QFrame()
         header.setProperty("cssClass", "step-green")
@@ -6213,7 +6218,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(widget)
 
         view_row = QHBoxLayout()
-        view_row.setSpacing(8)
+        view_row.setSpacing(10)
         self._log_mode_today_btn = QPushButton("📅 Dagens logg (endast idag)")
         self._log_mode_today_btn.setCheckable(True)
         self._log_mode_today_btn.setChecked(True)
@@ -6651,8 +6656,8 @@ class MainWindow(QMainWindow):
 
         outer = QWidget()
         outer_layout = QVBoxLayout(outer)
-        outer_layout.setContentsMargins(8, 6, 8, 6)
-        outer_layout.setSpacing(8)
+        outer_layout.setContentsMargins(14, 12, 14, 12)
+        outer_layout.setSpacing(12)
 
         # (#F52) Sökfält överst – filtrerar fram rätt underflik och kort
         # i stället för att leta bland fyra underflikar med dussintals fält.
@@ -6695,8 +6700,8 @@ class MainWindow(QMainWindow):
             page = QWidget()
             if two_col and len(widgets_list) == 2:
                 page_layout = QHBoxLayout(page)
-                page_layout.setContentsMargins(8, 8, 8, 8)
-                page_layout.setSpacing(10)
+                page_layout.setContentsMargins(16, 14, 16, 14)
+                page_layout.setSpacing(14)
                 for w in widgets_list:
                     col = QVBoxLayout()
                     col.setContentsMargins(0, 0, 0, 0)
@@ -6705,8 +6710,8 @@ class MainWindow(QMainWindow):
                     page_layout.addLayout(col, stretch=1)
             else:
                 page_layout = QVBoxLayout(page)
-                page_layout.setContentsMargins(8, 8, 8, 8)
-                page_layout.setSpacing(10)
+                page_layout.setContentsMargins(16, 14, 16, 14)
+                page_layout.setSpacing(14)
                 for w in widgets_list:
                     page_layout.addWidget(w)
                 page_layout.addStretch(1)
@@ -7130,6 +7135,19 @@ class MainWindow(QMainWindow):
         form.addRow("Startläge", QLabel("Alltid minimerad – systemfält eller aktivitetsfält"))
         form.addRow("Close to tray", self._make_settings_checkbox("close_to_tray", "Stäng till tray"))
         form.addRow("Minimize to tray", self._make_settings_checkbox("minimize_to_tray", "Minimera till tray"))
+        # (#F63) Luften går att stänga av – då blir allt kompakt och fler rader
+        # får plats på en liten skärm. Ändringen syns direkt, utan omstart.
+        self._airy_checkbox = self._make_settings_checkbox(
+            "airy_layout", "Luftig layout (mer luft mellan rader och kort)"
+        )
+        self._airy_checkbox.setToolTip(
+            "På: marginaler och radavstånd anpassas efter fönstret (kompakt, normal "
+            "eller luftig). Av: allt blir tätt – bra på en liten skärm eller med stor "
+            "textskala. Skickaflödet är alltid kompakt."
+        )
+        self._airy_checkbox.toggled.connect(self._on_airy_layout_toggled)
+        form.addRow("Luftig layout", self._airy_checkbox)
+
         form.addRow("Autostart", self._make_settings_checkbox("autostart", "Starta med systemet"))
         startup_help = QPushButton('Kontrollera/reparera autostart…')
         startup_help.clicked.connect(self._check_desktop_startup)
@@ -9906,12 +9924,119 @@ class MainWindow(QMainWindow):
         if w >= 320 and h >= 220 and abs(x) < 16000 and abs(y) < 16000:
             self.settings.set("window_geometry", f"{w}x{h}{x:+d}{y:+d}")
 
+    # ────────────────────────────────────────────────────────────────
+    # Luft i layouten (#F63)
+    # ────────────────────────────────────────────────────────────────
+
+    def _air_level_now(self) -> str:
+        """Vilken luftnivå som gäller just nu (fönster + textskala + inställning)."""
+        from ui import spacing
+
+        try:
+            enabled = bool(self.settings.get("airy_layout", True))
+        except Exception:
+            enabled = True
+        return spacing.air_level(
+            self.width(),
+            self.height(),
+            self.settings.get("text_scale", 100),
+            enabled=enabled,
+        )
+
+    def _in_send_flow(self, widget: Any, send_tab: Any = None) -> bool:
+        """Ligger widgeten i skickaflödet? Där sätts aldrig någon extra luft.
+
+        Skickaflödet ska vara kompakt – annars tvingas scroll fram på små
+        skärmar (kravet från BUILD 2026102375 gäller fortfarande).
+        """
+        if send_tab is None:
+            return False
+        try:
+            return widget is send_tab or send_tab.isAncestorOf(widget)
+        except Exception:
+            log.debug("Kunde inte avgöra om widgeten ligger i skickaflödet", exc_info=True)
+            return True  # hellre för lite luft än scroll i skickaflödet
+
+    def _apply_air_spacing(self, *, force: bool = False) -> str:
+        """Sätt marginaler och radavstånd enligt avståndsskalan (#F63).
+
+        Ett enda ställe i stället för magiska tal i varje byggmetod: ytterkant,
+        formulärrader och kort får samma luft, och nivån växlar automatiskt när
+        fönstret blir större eller textskalan ändras. Skickaflödet lämnas
+        medvetet kompakt – det ska aldrig tvinga fram scroll.
+        """
+        from ui import spacing
+
+        level = self._air_level_now()
+        if not force and level == getattr(self, "_air_level", ""):
+            return level
+        scale = spacing.metrics(level)
+        try:
+            central = self.centralWidget()
+            layout = central.layout() if central is not None else None
+            if layout is not None:
+                # Ytterkanten hålls måttlig: den ramar in hela fönstret och
+                # får inte stjäla plats från skickaflödet.
+                page = min(int(scale["page"]), 12)
+                layout.setContentsMargins(page, page, page, page)
+                layout.setSpacing(min(int(scale["section"]), 10))
+            send_tab = getattr(self, "_send_wizard_tab", None)
+            for form in self.findChildren(QFormLayout):
+                if self._in_send_flow(form, send_tab):
+                    continue
+                form.setVerticalSpacing(int(scale["row"]))
+                form.setHorizontalSpacing(int(scale["label_gap"]))
+                form.setFieldGrowthPolicy(
+                    QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+                )
+            for group in self.findChildren(QGroupBox):
+                if self._in_send_flow(group, send_tab):
+                    continue
+                box = group.layout()
+                if box is None:
+                    continue
+                box.setContentsMargins(*spacing.group_margins(scale))
+                if hasattr(box, "setSpacing"):
+                    box.setSpacing(int(scale["row"]))
+            self._air_level = level
+            log.debug(
+                "Luftig layout: %s (%sx%s, textskala %s %%)",
+                level,
+                self.width(),
+                self.height(),
+                self.settings.get("text_scale", 100),
+            )
+        except Exception:
+            log.debug("Kunde inte sätta luftig layout", exc_info=True)
+        return level
+
+    def _on_airy_layout_toggled(self, checked: bool) -> None:
+        """Slå luften av/på direkt – ingen omstart behövs."""
+        try:
+            self.settings.set("airy_layout", bool(checked))
+        except Exception:
+            log.debug("Kunde inte spara luftig layout", exc_info=True)
+        level = self._apply_air_spacing(force=True)
+        try:
+            from ui import spacing
+
+            self._status(f"Layout: {spacing.describe(level)}", "info")
+        except Exception:
+            log.debug("Kunde inte visa layoutstatus", exc_info=True)
+
     def resizeEvent(self, event: Any) -> None:  # noqa: N802
         super().resizeEvent(event)
         try:
             self._reflow_step2_attachments(self.width())
         except Exception:
             log.debug("resizeEvent reflow misslyckades", exc_info=True)
+        # (#F63) Nivån byts bara när fönstret korsar en tröskel – annars räcker
+        # den luft som redan är satt.
+        try:
+            if self._air_level_now() != getattr(self, "_air_level", ""):
+                QTimer.singleShot(0, self._apply_air_spacing)
+        except Exception:
+            log.debug("resizeEvent luft misslyckades", exc_info=True)
 
     def _explorer(self, path: Any) -> None:
         """Öppna en fil eller mapp i systemets eget program.

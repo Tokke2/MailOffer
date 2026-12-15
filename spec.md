@@ -3025,3 +3025,10 @@ Användaren valde från redan-valda: tema-knapp (§34 #6) och tydligare
 - `tools/relaunch_watch.py`: stdlib-övervakare som väntar på att den gamla processen dör, ger ersättaren 90 s att pulsa och startar annars appen själv – med felkodslogg och MessageBox som sista steg.
 - `core/autostart_probe.py` + knappen "Testa autostart nu…": kör exakt det registrerade autostartkommandot med `--autostart-probe` och kräver kvitto. `classify_autostart()`/`get_autostart_info()` kastar aldrig (stale_path/command_error).
 - `_finish_update_restart()` väntar högst 120 s och stoppas inte av att arbetsläget inte kan sparas. Version 1.0.0, bygg 2026102406.
+
+### V7.69 – luftigare layout ur en skala
+- `ui/spacing.py` (Qt-fri): nivåerna `compact`/`normal`/`airy` med mått för `page`, `section`, `row`, `control`, `label_gap`, `group_side`, `group_top` och `group_bottom`, plus `CONTROL_PADDINGS` för QSS. `air_level(width, height, text_scale, enabled=)` väljer nivå; `metrics()` returnerar en kopia.
+- Nivåvalet: avstängt läge, textskala ≥125 % eller fönster under 960×640 → `compact`; textskala ≤105 % och fönster ≥1280×820 → `airy`; annars `normal`.
+- `ui/main_window.py: _apply_air_spacing()` sätter marginaler och radavstånd på sidor, `QFormLayout`-formulär och `QGroupBox`-rutor, anropas vid start och av `resizeEvent` när nivån korsar en tröskel. `_build_send_wizard_tab` undantas alltid – skickaflödet förblir kompakt.
+- `ui/styles.py` hämtar 11 QSS-mått (tabbar, knappar, fält, list-/trädrader, header, grupprutor, kryssrutor, verktygstips) ur skalan: t.ex. tabb `11px 22px`, knapp `9px 18px`, fält `8px 12px`, listrad `7px 12px`. Inga hårdkodade `9px 18px`/`8px 16px`/`5px 10px` kvar.
+- Inställningen `airy_layout` (default på) + kryssruta **Luftig layout** i Inställningar → System; ändringen slår igenom direkt. `tests/test_airy_layout.py` vaktar nivåerna, QSS-kopplingen och att skickaflödet förblir kompakt. Version 1.0.0, bygg 2026102409.

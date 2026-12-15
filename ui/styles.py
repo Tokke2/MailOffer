@@ -77,6 +77,11 @@ except Exception:
         def set(self, key: str, value: Any) -> None:
             self._data[key] = value
 
+try:
+    from ui import spacing as _spacing
+except Exception:  # pragma: no cover - skalan är valfri men eftersträvad
+    _spacing = None  # type: ignore[assignment]
+
 log = logging.getLogger("ui.styles")
 
 
@@ -362,8 +367,29 @@ def apply_ui_palette(app, colors):
 
 
 def build_qss(c: Dict[str, str]) -> str:
-    """Bygg komplett QSS stylesheet från färgpalett."""
+    """Bygg komplett QSS stylesheet från färgpalett och avståndsskala (#F63)."""
     font = preferred_ui_font()
+    pad = (
+        _spacing.control_paddings()
+        if _spacing is not None
+        else {
+            "tab": "11px 22px",
+            "tab_margin": "6px",
+            "button": "9px 18px",
+            "button_height": "26px",
+            "accent_button": "11px 26px",
+            "input": "8px 12px",
+            "input_height": "26px",
+            "list_item": "7px 12px",
+            "tree_item": "6px 12px",
+            "header": "9px 24px 9px 12px",
+            "group_margin_top": "20px",
+            "group_padding_top": "20px",
+            "group_title": "4px 12px",
+            "checkbox": "10px",
+            "tooltip": "8px 12px",
+        }
+    )
 
     return f"""
     /* ══════════════════════════════════════════════
@@ -554,8 +580,8 @@ def build_qss(c: Dict[str, str]) -> str:
     QTabBar::tab {{
         background: {c['tab_bg']};
         color: {c['tab_fg']};
-        padding: 9px 18px;
-        margin-right: 4px;
+        padding: {pad['tab']};
+        margin-right: {pad['tab_margin']};
         border-top-left-radius: 10px;
         border-top-right-radius: 10px;
         font-weight: 700;
@@ -584,10 +610,10 @@ def build_qss(c: Dict[str, str]) -> str:
         color: {c['button_fg']};
         border: 1px solid transparent;
         border-radius: 10px;
-        padding: 8px 16px;
+        padding: {pad['button']};
         font-weight: 700;
         font-size: 10.5pt;
-        min-height: 24px;
+        min-height: {pad['button_height']};
     }}
 
     QPushButton:hover {{
@@ -609,7 +635,7 @@ def build_qss(c: Dict[str, str]) -> str:
         background-color: {c['accent']};
         color: {c['inverse_text']};
         font-weight: bold;
-        padding: 11px 26px;
+        padding: {pad['accent_button']};
         border-radius: 14px;
     }}
 
@@ -681,7 +707,7 @@ def build_qss(c: Dict[str, str]) -> str:
         color: {c['entry_fg']};
         border: 1px solid {c['border']};
         border-radius: 10px;
-        padding: 7px 11px;
+        padding: {pad['input']};
         font-size: 10.5pt;
         selection-background-color: {c['select_bg']};
         selection-color: {c['select_fg']};
@@ -709,9 +735,9 @@ def build_qss(c: Dict[str, str]) -> str:
         color: {c['entry_fg']};
         border: 1px solid {c['border']};
         border-radius: 10px;
-        padding: 7px 11px;
+        padding: {pad['input']};
         font-size: 10.5pt;
-        min-height: 24px;
+        min-height: {pad['input_height']};
     }}
 
     QComboBox:focus {{
@@ -754,12 +780,12 @@ def build_qss(c: Dict[str, str]) -> str:
     }}
 
     QListWidget::item {{
-        padding: 5px 10px;
+        padding: {pad['list_item']};
         border-radius: 6px;
     }}
 
     QTreeWidget::item, QTableWidget::item {{
-        padding: 4px 10px;
+        padding: {pad['tree_item']};
         border-radius: 0px;
     }}
 
@@ -781,7 +807,7 @@ def build_qss(c: Dict[str, str]) -> str:
         color: {c['text']};
         font-weight: 700;
         font-size: 10pt;
-        padding: 7px 22px 7px 10px;
+        padding: {pad['header']};
         border: none;
         border-right: 1px solid {c['border']};
         border-bottom: 2px solid {c['border']};
@@ -803,8 +829,8 @@ def build_qss(c: Dict[str, str]) -> str:
     QGroupBox {{
         border: 1px solid {c['border']};
         border-radius: 12px;
-        margin-top: 18px;
-        padding-top: 18px;
+        margin-top: {pad['group_margin_top']};
+        padding-top: {pad['group_padding_top']};
         font-weight: 700;
         font-size: 10.5pt;
         color: {c['text']};
@@ -815,7 +841,7 @@ def build_qss(c: Dict[str, str]) -> str:
         subcontrol-origin: margin;
         left: 14px;
         top: 0px;
-        padding: 3px 10px;
+        padding: {pad['group_title']};
         color: {c['accent']};
         font-weight: bold;
         background-color: {c['surface']};
@@ -1045,7 +1071,7 @@ def build_qss(c: Dict[str, str]) -> str:
     QCheckBox, QRadioButton {{
         color: {c['text']};
         font-size: 10pt;
-        spacing: 8px;
+        spacing: {pad['checkbox']};
     }}
 
     QCheckBox::indicator {{
@@ -1118,7 +1144,7 @@ def build_qss(c: Dict[str, str]) -> str:
         background-color: {c['tooltip_bg']};
         color: {c['tooltip_fg']};
         border: 1px solid {c['border']};
-        padding: 7px 11px;
+        padding: {pad['tooltip']};
         border-radius: 8px;
         font-size: 9pt;
     }}

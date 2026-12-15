@@ -79,15 +79,17 @@ Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, i
 
 `#F61` och `#F62` kom som egna önskemål mellan omgångarna. De står därför som
 punktlista utanför tio-grupperna (regeln om tio nya per omgång gäller fortfarande),
-och Omgång 13 börjar på `#F63`.
+och Omgång 13 börjar på `#F64`.
 
 - **`#F61` – "Kopiera dagens loggar" i Loggar-fliken**: En knapp kopierar **alla dagens loggrader och ingenting annat** – `app.log`, `startup.log`, `errors.log` samt rader som redan roterats till `logs/archive/<dagens datum>/` – till urklipp med rubriker, filstorlek, version och bygg-id. Rader från tidigare dygn filtreras bort, även ur `errors.log` (som listar öppna fel över flera dagar: en post följer med bara om den senast setts idag). En andra knapp maskerar e-postadresser (`***@domän`) före kopiering, och `Ctrl+Shift+C` gör samma sak på Loggar-fliken.
 
 - **`#F62` – Omstart efter uppdatering och autostart som bevisar sig själva**: Uppdateringen är bara klar när den nya koden faktiskt kör. Appen skriver ett kvitto före omstarten, jämför det vid nästa start mot den build som ligger på disk och loggar uttryckligen om det blev rätt – plus en hjärtpuls som en liten övervakare (`tools/relaunch_watch.py`) använder för att starta appen om ersättaren aldrig kommer upp. Startkedjan har fyra reservvägar (wscript med full sökväg, wscript via PATH, `pythonw`, `sys.executable`). Autostarten kan nu **testas på riktigt**: knappen "Testa autostart nu…" kör exakt det registrerade kommandot med `--autostart-probe` och kräver ett kvitto tillbaka, i stället för att bara titta i registret.
 
+- **`#F63` – Luftigare layout utan att något hamnar utanför skärmen**: All luft mellan rader, kort och fält kommer nu från **en** skala (`ui/spacing.py`) i stället för lösa siffror utspridda i fönstret och stilmallen. Skalan har tre nivåer – kompakt, normal och luftig – och nivån väljs automatiskt av fönsterstorlek och textskala: en liten skärm eller stor text (≥125 %) får kompakt, en stor skärm med normal text får luftig. Inställningen **Luftig layout** stänger av hela skalan utan omstart, och skickaflödet förblir alltid kompakt så att det aldrig tvingar fram scroll.
+
 ### Status efter BUILD 2026102406 (2026-11-24)
 
-Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61` och `#F62` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **16 byggda · 0 öppna**.
+Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61`, `#F62` och `#F63` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **16 byggda · 0 öppna**.
 
 | Id | Byggt i | Var |
 |---|---|---|
@@ -105,5 +107,6 @@ Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigar
 | `#F38` | `2026102404` | `core/settings_transfer.py` + kort i Inställningar |
 | `#F61` | `2026102405` | `core/log_copy.py` + "📋 Kopiera dagens loggar" i Loggar-fliken |
 | `#F62` | `2026102406` | `core/relaunch.py` + `core/autostart_probe.py` + `tools/relaunch_watch.py` |
+| `#F63` | `2026102409` | `ui/spacing.py` + `ui/styles.py` + `_apply_air_spacing` |
 
-Nästa förslagsomgång blir `#F63`–`#F72` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.
+Nästa förslagsomgång blir `#F64`–`#F73` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.
