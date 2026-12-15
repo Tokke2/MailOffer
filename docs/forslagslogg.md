@@ -75,11 +75,11 @@ Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, i
 9. **`#F59` – Läsbara namn på alla ikonknappar**: Varje knapp som bara visar en symbol (🔄, 📋, ⚙) får ett `accessibleName`, ett verktygstips och en text för skärmläsare, så att appen går att använda med NVDA/Narrator och inte bara med mus.
 10. **`#F60` – Ämnesförslag från tidigare utskick**: När ämnesfältet fokuseras visas de senaste 10 ämnesraderna som förslag, så att en återkommande förfrågan får samma formulering som förra gången utan att skrivas om.
 
-## Tillägg `#F61` – beställd direkt i chatten (2026-11-24)
+## Tillägg `#F61`–`#F64` – beställda direkt i chatten (2026-11-24)
 
-`#F61` och `#F62` kom som egna önskemål mellan omgångarna. De står därför som
+`#F61`–`#F64` kom som egna önskemål mellan omgångarna. De står därför som
 punktlista utanför tio-grupperna (regeln om tio nya per omgång gäller fortfarande),
-och Omgång 13 börjar på `#F64`.
+och Omgång 13 börjar på `#F65`.
 
 - **`#F61` – "Kopiera dagens loggar" i Loggar-fliken**: En knapp kopierar **alla dagens loggrader och ingenting annat** – `app.log`, `startup.log`, `errors.log` samt rader som redan roterats till `logs/archive/<dagens datum>/` – till urklipp med rubriker, filstorlek, version och bygg-id. Rader från tidigare dygn filtreras bort, även ur `errors.log` (som listar öppna fel över flera dagar: en post följer med bara om den senast setts idag). En andra knapp maskerar e-postadresser (`***@domän`) före kopiering, och `Ctrl+Shift+C` gör samma sak på Loggar-fliken.
 
@@ -87,9 +87,11 @@ och Omgång 13 börjar på `#F64`.
 
 - **`#F63` – Luftigare layout utan att något hamnar utanför skärmen**: All luft mellan rader, kort och fält kommer nu från **en** skala (`ui/spacing.py`) i stället för lösa siffror utspridda i fönstret och stilmallen. Skalan har tre nivåer – kompakt, normal och luftig – och nivån väljs automatiskt av fönsterstorlek och textskala: en liten skärm eller stor text (≥125 %) får kompakt, en stor skärm med normal text får luftig. Inställningen **Luftig layout** stänger av hela skalan utan omstart, och skickaflödet förblir alltid kompakt så att det aldrig tvingar fram scroll.
 
+- **`#F64` – Massutskick utan platshållare, i etapper enligt webhotellets gräns**: Ett brev som informationsbrevet om elarbeten – bara ämne och brödtext, inga `::platshållare::` – går nu att skicka till en hel adresslista där varje mottagare får ett eget mejl med profilens avsändaradress och signatur. Gränsen ligger i avsändarprofilen (**Gräns per timme / per dygn / väntetid mellan etapper**): med 420 unika adresser och 300/timme skickas 300 direkt och resten automatiskt när timmen gått. Kön sparas i `.data/mass-mail-queue.json` och fortsätter även om appen stängs, kan pausas, tömmas eller skickas vidare manuellt, och innehåller aldrig lösenord. Ett exempelbrev utan fält finns i `Mallar/`.
+
 ### Status efter BUILD 2026102406 (2026-11-24)
 
-Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61`, `#F62` och `#F63` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **16 byggda · 0 öppna**.
+Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61`–`#F64` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **16 byggda · 0 öppna**.
 
 | Id | Byggt i | Var |
 |---|---|---|
@@ -108,5 +110,6 @@ Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigar
 | `#F61` | `2026102405` | `core/log_copy.py` + "📋 Kopiera dagens loggar" i Loggar-fliken |
 | `#F62` | `2026102406` | `core/relaunch.py` + `core/autostart_probe.py` + `tools/relaunch_watch.py` |
 | `#F63` | `2026102409` | `ui/spacing.py` + `ui/styles.py` + `_apply_air_spacing` |
+| `#F64` | `2026102410` | `core/mail_quota.py` + `core/mass_mail_queue.py` + steg ④ |
 
-Nästa förslagsomgång blir `#F64`–`#F73` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.
+Nästa förslagsomgång blir `#F65`–`#F74` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.

@@ -167,6 +167,16 @@ Gränssnittet ska andas, men aldrig på bekostnad av att allt syns utan scroll. 
 - **Skickaflödet är undantaget.** `_build_send_wizard_tab` behåller kompakta marginaler (`≤6` överkant, `setSpacing(≤8)`) och `_apply_air_spacing` får **aldrig** röra den fliken. `tests/test_layout_no_scroll.py` och `tests/test_airy_layout.py` vaktar detta – luften får inte återinföra scrollande.
 - **Avstängningen fungerar direkt.** Inställningen `airy_layout` (default `True`) slår av hela skalan utan omstart; avstängt läge ger alltid `compact`. `metrics()` returnerar en **kopia**, så en anropare kan inte förstöra skalan för nästa.
 
+## 19e. HÅRD REGEL – Massutskicket ska hålla sig inom webhotellets gräns (#F64)
+Ett stort utskick får aldrig spränga kontots kvot, och får aldrig tappas bort mellan två etapper:
+
+- **Gränsen bor i avsändarprofilen.** `hourly_limit`, `daily_limit` och `batch_delay_minutes` (i `core/sender_profiles.py`) är kontots gräns, inte appens. `0` = ingen gräns och då skickas allt på en gång precis som förut.
+- **Planeringen är ren logik.** `core/mail_quota.plan_batches(total, limits, times, now)` delar upp mottagarna; fönstren är glidande (60 min / 24 h) och `delay_minutes` är ett **minimum** mellan etapper – kortare väntetid får aldrig användas för att "skynda på". 420 mottagare med 300/timme blir alltid 300 nu och 120 efter en timme.
+- **Kön tål en omstart.** `.data/mass-mail-queue.json` (`core/mass_mail_queue.py`) håller kvar mottagare, sändningstider och status; filen skrivs atomiskt och en trasig fil ignoreras i stället för att krascha. Den får **aldrig** innehålla lösenord – profilen läses färsk vid varje etapp.
+- **Ett fel pausar, det fortsätter aldrig tyst.** Misslyckas en etapp markeras mottagarna som misslyckade, kön sätts i paus och användaren får besked; inget skickas vidare förrän "Fortsätt kön" tryckts.
+- **Etappens resultat är inte hela utskicket.** `_handle_send_done`/`_handle_send_err` måste känna igen `_mass_sending` och bokföra i kön – annars töms formuläret och appen påstår att allt är skickat efter första etappen.
+- **Brev utan platshållare är en förstklassig mall.** En mall med bara `ÄMNE:` och brödtext ska gå att skicka till hundratals mottagare: inga fält att fylla i, ämnet lämnas orört (ingen modell/reg läggs till när värdena saknas), och signatur + avsändare kommer från profilen. Exempel: `Mallar/Exempel – Informationsbrev utan fält.txt`, vaktat av `tests/test_mass_mail_flow.py`.
+
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 
 - **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen

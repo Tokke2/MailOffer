@@ -36,6 +36,10 @@ SENDER_PROFILE_FIELDS: Tuple[str, ...] = (
     "own_email",
     "archive_copy_email",
     "use_ssl",
+    # (#F64) Webhotellets utskottsgräns – per konto, alltså per profil.
+    "hourly_limit",
+    "daily_limit",
+    "batch_delay_minutes",
 )
 
 _STRING_FIELDS = (
@@ -55,11 +59,29 @@ _STRING_FIELDS = (
 
 _TRUE_VALUES = {"1", "true", "yes", "on", "ja"}
 
+# (#F64) Väntetid mellan etapper när profilen inte säger något annat.
+DEFAULT_BATCH_DELAY_MINUTES = 60
+
 
 def _as_bool(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in _TRUE_VALUES
     return bool(value)
+
+
+def _as_limit(value: Any, default: int = 0) -> int:
+    """Gräns i heltal – tom text och skräp blir standardvärdet."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)):
+        return max(0, int(value))
+    text = str(value or "").strip().replace(" ", "").replace("\u00a0", "")
+    if not text:
+        return default
+    try:
+        return max(0, int(float(text.replace(",", "."))))
+    except (TypeError, ValueError):
+        return default
 
 
 def _as_port(value: Any, default: int = 587) -> int:
@@ -124,6 +146,13 @@ def normalize_sender_profile(
     profile["profile_color"] = normalize_profile_color(source.get("profile_color"))
     profile["smtp_port"] = _as_port(source.get("smtp_port", 587))
     profile["use_ssl"] = _as_bool(source.get("use_ssl", False))
+    # (#F64) 0 = ingen gräns. Väntetiden mellan etapper är 60 min som standard.
+    profile["hourly_limit"] = _as_limit(source.get("hourly_limit", 0))
+    profile["daily_limit"] = _as_limit(source.get("daily_limit", 0))
+    profile["batch_delay_minutes"] = _as_limit(
+        source.get("batch_delay_minutes", DEFAULT_BATCH_DELAY_MINUTES),
+        DEFAULT_BATCH_DELAY_MINUTES,
+    )
 
     # Håll ordningen stabil och lättläst i inställningsfilen.
     ordered: Dict[str, Any] = {"id": profile_id, "name": name}
@@ -212,6 +241,7 @@ def apply_profile_to_settings(
 
 
 __all__ = [
+    "DEFAULT_BATCH_DELAY_MINUTES",
     "SENDER_PROFILE_FIELDS",
     "apply_profile_to_settings",
     "normalize_sender_profile",

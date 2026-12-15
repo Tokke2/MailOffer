@@ -327,6 +327,18 @@ from core.sender_profiles import (
     SENDER_PROFILE_FIELDS,
     normalize_sender_profile,
 )
+from core.mail_quota import (
+    QuotaLimits,
+    limits_from_profile,
+    plan_batches,
+)
+from core.mass_mail_queue import (
+    MassMailJob,
+    MassMailQueue,
+    batch_params,
+    job_from_params,
+    queue_path as mass_queue_path,
+)
 from core.send_preflight import build_send_preflight
 from core.dns_checks import check_domain, normalize_domain
 from core.smtp_presets import (
@@ -1141,6 +1153,10 @@ class MainWindow(QMainWindow):
         self._send_busy = False
         self._send_button_labels = {}
         self._worker: Optional[SendWorker] = None
+        # (#F64) Massutskick i etapper enligt webhotellets gräns.
+        self._mass_job: Optional[MassMailJob] = None
+        self._mass_sending = False
+        self._mass_batch_emails: List[str] = []
         self._last_send_params: Dict[str, Any] = {}
         self._view_actions: List[QAction] = []
         self._history_rows: List[Dict[str, Any]] = []
@@ -1243,6 +1259,13 @@ class MainWindow(QMainWindow):
         self._mail_images_timer = QTimer(self)
         self._mail_images_timer.timeout.connect(self._poll_mail_images)
         self._mail_images_timer.start(2000)
+        # (#F64) Kön kontrolleras var 30:e sekund: en etapp skickas först när
+        # webhotellets kvot har fyllts på igen.
+        self._mass_timer = QTimer(self)
+        self._mass_timer.setTimerType(Qt.TimerType.VeryCoarseTimer)
+        self._mass_timer.timeout.connect(self._mass_mail_tick)
+        self._mass_timer.start(30_000)
+        QTimer.singleShot(3000, self._mass_resume_on_start)
         from ui.idle_polling import install_idle_polling
         install_idle_polling(self)
 
@@ -3598,6 +3621,40 @@ class MainWindow(QMainWindow):
         layout.addLayout(profile_row)
         self._refresh_sender_profile_combos()
 
+        # (#F64) Etapplanen: webhotellets gräns avgör om utskicket delas upp.
+        self._mass_plan_label = QLabel("")
+        self._mass_plan_label.setProperty("cssClass", "muted")
+        self._mass_plan_label.setWordWrap(True)
+        layout.addWidget(self._mass_plan_label)
+
+        self._mass_state_label = QLabel("")
+        self._mass_state_label.setProperty("cssClass", "subtext")
+        self._mass_state_label.setWordWrap(True)
+        layout.addWidget(self._mass_state_label)
+
+        mass_buttons = QHBoxLayout()
+        self._btn_mass_now = QPushButton("▶️ Skicka nästa etapp nu")
+        self._btn_mass_now.setProperty("cssClass", "accent")
+        self._btn_mass_now.setToolTip(
+            "Skicka nästa etapp direkt i stället för att vänta på att "
+            "webhotellets kvot fylls på. Varnar om gränsen då överskrids."
+        )
+        self._btn_mass_now.clicked.connect(self._on_mass_send_now)
+        mass_buttons.addWidget(self._btn_mass_now)
+        self._btn_mass_pause = QPushButton("⏸️ Pausa kön")
+        self._btn_mass_pause.setCheckable(True)
+        self._btn_mass_pause.toggled.connect(self._on_mass_pause_toggled)
+        mass_buttons.addWidget(self._btn_mass_pause)
+        self._btn_mass_clear = QPushButton("🗑️ Ta bort kön")
+        self._btn_mass_clear.setProperty("cssClass", "danger")
+        self._btn_mass_clear.clicked.connect(self._on_mass_clear_queue)
+        mass_buttons.addWidget(self._btn_mass_clear)
+        mass_buttons.addStretch()
+        self._mass_buttons_widget = QWidget()
+        self._mass_buttons_widget.setLayout(mass_buttons)
+        layout.addWidget(self._mass_buttons_widget)
+        self._mass_buttons_widget.setVisible(False)
+
         buttons = QHBoxLayout()
         btn_preview = QPushButton("👁️ Visa preview-tab")
         btn_preview.setProperty("cssClass", "purple")
@@ -5438,6 +5495,7 @@ class MainWindow(QMainWindow):
             f"({img_n} bilder, {file_n} övriga filer){lang_text} · "
             f"Ämne: {subject_text}{profile_text}"
         )
+        self._update_mass_plan_hint(to_n + bcc_n)
 
     # ────────────────────────────────────────────────────────────────
     # Kontakter-flik
@@ -6890,6 +6948,28 @@ class MainWindow(QMainWindow):
             "Arkivkopia (alltid kopia)",
             self._make_settings_line("archive_copy_email", "Arkivkopia"),
         )
+
+        # (#F64) Webhotellets gräns hör till kontot – alltså till profilen.
+        prof_form.addRow(
+            "Gräns per timme (0 = ingen)",
+            self._make_settings_line("hourly_limit", "300"),
+        )
+        prof_form.addRow(
+            "Gräns per dygn (0 = ingen)",
+            self._make_settings_line("daily_limit", "2000"),
+        )
+        prof_form.addRow(
+            "Väntetid mellan etapper (minuter)",
+            self._make_settings_line("batch_delay_minutes", "60"),
+        )
+        limit_hint = QLabel(
+            "Fyll i vad webhotellet tillåter, t.ex. 300 mejl per timme hos "
+            "Websupport. Ett större utskick delas då upp automatiskt: resten "
+            "skickas när kvoten fyllts på igen. 0 = ingen gräns."
+        )
+        limit_hint.setProperty("cssClass", "muted")
+        limit_hint.setWordWrap(True)
+        prof_form.addRow("", limit_hint)
 
         signature = QTextEdit()
         signature.setPlainText(str(self.settings.get("signature_text", "") or ""))
@@ -9418,6 +9498,396 @@ class MainWindow(QMainWindow):
         self._send_busy = False
         self._set_send_buttons_enabled(True)
 
+    # ────────────────────────────────────────────────────────────────
+    # Massutskick i etapper enligt webhotellets gräns (#F64)
+    # ────────────────────────────────────────────────────────────────
+
+    def _mass_limits_for(self, profile: Any = None) -> QuotaLimits:
+        """Webhotellets gräns för vald profil (0 = ingen gräns)."""
+        if profile is None:
+            profile = self._selected_sender_profile(
+                getattr(self, "_send_profile_combo", None)
+            )
+        return limits_from_profile(profile)
+
+    def _mass_queue(self) -> MassMailQueue:
+        return MassMailQueue(mass_queue_path(self._base_dir()))
+
+    def _mass_save(self) -> None:
+        job = getattr(self, "_mass_job", None)
+        if job is None:
+            return
+        if not self._mass_queue().save(job):
+            log.warning("Kunde inte spara massutskickskön")
+
+    @staticmethod
+    def _mass_format_time(stamp: Any) -> str:
+        """Klockslag (eller datum + klockslag om det inte är idag)."""
+        try:
+            moment = float(stamp)
+        except (TypeError, ValueError):
+            return "–"
+        if moment <= 0:
+            return "–"
+        local = time.localtime(moment)
+        if local[:3] == time.localtime()[:3]:
+            return time.strftime("%H:%M", local)
+        return time.strftime("%Y-%m-%d %H:%M", local)
+
+    def _mass_plan_summary(self, plans: Any, limits: QuotaLimits, now: float) -> str:
+        """Texten som förklarar hur utskicket delas upp."""
+        plans = list(plans or [])
+        if not plans:
+            return ""
+        total = sum(plan.count for plan in plans)
+        if not limits.active():
+            return (
+                f"⏱️ Ingen utskottsgräns för profilen – alla {total} mottagare "
+                "skickas på en gång. Fyll i gränsen i profilen om webhotellet "
+                "sätter ett tak."
+            )
+        if len(plans) == 1 and plans[0].start_at <= now + 1:
+            return (
+                f"⏱️ Gräns {limits.describe()} – {total} mottagare ryms inom "
+                "kvoten och skickas på en gång."
+            )
+        if len(plans) == 1:
+            return (
+                f"⏱️ Gräns {limits.describe()} – kvoten är redan använd. "
+                f"{total} mottagare skickas {self._mass_format_time(plans[0].start_at)}."
+            )
+        parts = []
+        for index, plan in enumerate(plans, start=1):
+            when = "nu" if index == 1 else f"kl {self._mass_format_time(plan.start_at)}"
+            parts.append(f"{plan.count} {when}")
+        return (
+            f"⏱️ Gräns {limits.describe()} – {total} mottagare delas i "
+            f"{len(plans)} etapper: " + " + ".join(parts)
+            + f" (minst {limits.delay_minutes} min mellan etapperna)."
+        )
+
+    def _update_mass_plan_hint(self, total: Optional[int] = None) -> None:
+        """Uppdatera etapplanen i steg ④ (och köpanelen)."""
+        label = getattr(self, "_mass_plan_label", None)
+        if label is None:
+            return
+        try:
+            if total is None:
+                total = self._to_list.count() + self._bcc_list.count()
+            profile = self._selected_sender_profile(
+                getattr(self, "_send_profile_combo", None)
+            )
+            limits = self._mass_limits_for(profile)
+            now = time.time()
+            plans = plan_batches(int(total or 0), limits, self._mass_times(), now)
+            label.setText(self._mass_plan_summary(plans, limits, now))
+        except Exception:
+            log.debug("Kunde inte räkna etapplanen", exc_info=True)
+            label.setText("")
+        self._update_mass_panel()
+
+    def _mass_times(self) -> List[float]:
+        job = getattr(self, "_mass_job", None)
+        return list(job.send_times) if job is not None else []
+
+    def _update_mass_panel(self) -> None:
+        """Visa köstatus: hur många som är kvar och när nästa etapp går."""
+        label = getattr(self, "_mass_state_label", None)
+        if label is None:
+            return
+        job = getattr(self, "_mass_job", None)
+        buttons = getattr(self, "_mass_buttons_widget", None)
+        if job is None:
+            label.setText("")
+            if buttons is not None:
+                buttons.setVisible(False)
+            return
+        parts = [f"📨 Massutskick: {job.progress_text()}"]
+        if job.failed_count():
+            parts.append(f"{job.failed_count()} misslyckade")
+        if job.paused:
+            parts.append("⏸️ pausad")
+        else:
+            due = job.next_due()
+            if due:
+                parts.append(f"nästa etapp {self._mass_format_time(due)}")
+        label.setText(" · ".join(parts))
+        if buttons is not None:
+            buttons.setVisible(True)
+        pause = getattr(self, "_btn_mass_pause", None)
+        if pause is not None:
+            pause.blockSignals(True)
+            pause.setChecked(bool(job.paused))
+            pause.setText("▶️ Fortsätt kön" if job.paused else "⏸️ Pausa kön")
+            pause.blockSignals(False)
+
+    def _mass_profile(self, job: MassMailJob) -> Dict[str, Any]:
+        """Färsk profil (inkl. lösenord) för jobbets avsändare."""
+        try:
+            profiles = self.settings.get_sender_profiles()
+        except Exception:
+            log.debug("Kunde inte läsa avsändarprofiler", exc_info=True)
+            profiles = []
+        for profile in profiles or []:
+            if str(profile.get("id")) == str(job.profile_id or ""):
+                return dict(profile)
+        try:
+            return dict(self.settings.get_active_sender_profile() or {})
+        except Exception:
+            log.debug("Kunde inte läsa aktiv profil", exc_info=True)
+            return {}
+
+    def _mass_start(self, params: Dict[str, Any], limits: QuotaLimits) -> bool:
+        """Skapa kön och skicka första etappen."""
+        job = job_from_params(params, limits)
+        if job is None:
+            self._status("Inga mottagare att köa", "error")
+            return False
+        self._mass_job = job
+        self._mass_save()
+        log.info(
+            "Massutskick startat: %d mottagare, gräns %s, %d etapper",
+            job.total_count(),
+            limits.describe(),
+            len(plan_batches(job.total_count(), limits, (), job.created_at)),
+        )
+        self._update_mass_panel()
+        return self._mass_send_next()
+
+    def _mass_send_next(self, *, manual: bool = False) -> bool:
+        """Skicka nästa etapp om kvoten tillåter det."""
+        job = getattr(self, "_mass_job", None)
+        if job is None:
+            return False
+        if self._worker is not None and self._worker.isRunning():
+            self._status("⏳ En sändning pågår redan…", "warning")
+            return False
+        now = time.time()
+        if manual:
+            pending = job.pending()
+            size = job.limits().hourly if job.limits().hourly > 0 else len(pending)
+            batch = pending[: max(1, int(size))]
+        else:
+            batch, _following = job.next_batch(now)
+        if not batch:
+            if job.paused:
+                self._status("⏸️ Massutskicket är pausat – tryck Fortsätt kön", "info")
+            elif job.done():
+                self._mass_finish()
+            else:
+                self._status(
+                    "⏳ Väntar på att kvoten fylls på – nästa etapp "
+                    f"{self._mass_format_time(job.next_due(now))}",
+                    "info",
+                )
+            self._update_mass_panel()
+            return False
+        if manual:
+            due = job.next_due(now)
+            if due > now + 2:
+                limits = job.limits()
+                reply = QMessageBox.question(
+                    self,
+                    "Skicka utanför kvoten?",
+                    f"Webhotellets gräns är {limits.describe()}.\n\n"
+                    f"Nästa etapp får skickas {self._mass_format_time(due)}. "
+                    "Om du skickar nu kan servern neka eller stänga av kontot "
+                    "tillfälligt.\n\nFortsätt ändå?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return False
+        params = batch_params(job, self._mass_profile(job), batch)
+        self._mass_batch_emails = list(batch)
+        self._mass_sending = True
+        self._send_busy = True
+        self._set_send_buttons_enabled(False)
+        self._worker = SendWorker(self.settings, params)
+        self._worker.progress.connect(
+            lambda cur, tot, msg: self._status(f"📨 {msg} ({cur}/{tot})", "warning")
+        )
+        self._worker.finished.connect(self._send_done)
+        self._worker.error.connect(self._send_err)
+        self._worker.start()
+        self._status(
+            f"📨 Skickar etapp: {len(batch)} mejl "
+            f"({job.sent_count()}/{job.total_count()} klara sedan tidigare)…",
+            "warning",
+        )
+        return True
+
+    def _mass_batch_finished(self, result: SendResult) -> bool:
+        """Bokför en etapp. Returnerar True om kön tog hand om resultatet."""
+        job = getattr(self, "_mass_job", None)
+        if job is None:
+            return False
+        emails = list(getattr(self, "_mass_batch_emails", []) or [])
+        self._mass_batch_emails = []
+        if bool(getattr(result, "success", False)):
+            job.mark_sent(emails)
+            self._mass_save()
+            self._update_mass_panel()
+            if job.done():
+                self._mass_finish()
+            else:
+                self._status(
+                    f"✅ Etapp skickad – {job.progress_text()}, nästa "
+                    f"{self._mass_format_time(job.next_due())}",
+                    "success",
+                )
+            return True
+        errors = list(getattr(result, "errors", []) or [])
+        self._mass_batch_failed(errors[0] if errors else "okänt fel")
+        return True
+
+    def _mass_batch_failed(self, message: str) -> None:
+        """Ett fel pausar kön – inget skickas vidare förrän användaren valt."""
+        job = getattr(self, "_mass_job", None)
+        emails = list(getattr(self, "_mass_batch_emails", []) or [])
+        self._mass_batch_emails = []
+        if job is None:
+            return
+        job.mark_failed(emails, message)
+        job.paused = True
+        self._mass_save()
+        self._update_mass_panel()
+        log.error("Massutskicket pausat efter fel: %s", message)
+        self._status(
+            f"⚠️ Etappen misslyckades – kön är pausad ({job.pending_count()} kvar)",
+            "error",
+        )
+        QMessageBox.warning(
+            self,
+            "Massutskicket pausades",
+            "Etappen kunde inte skickas:\n\n"
+            f"{message}\n\n"
+            f"{job.pending_count()} mottagare är kvar i kön. Åtgärda felet och "
+            "tryck Fortsätt kön – inget skickas vidare automatiskt.",
+        )
+
+    def _mass_finish(self) -> None:
+        """Alla etapper klara – städa bort kön."""
+        job = getattr(self, "_mass_job", None)
+        sent = job.sent_count() if job is not None else 0
+        failed = job.failed_count() if job is not None else 0
+        total = job.total_count() if job is not None else 0
+        self._mass_job = None
+        self._mass_batch_emails = []
+        self._mass_queue().clear()
+        self._update_mass_panel()
+        self._update_mass_plan_hint()
+        log.info("Massutskicket klart: %d av %d skickade, %d misslyckade", sent, total, failed)
+        self._status(f"✅ Massutskicket klart – {sent} av {total} mottagare", "success")
+        QMessageBox.information(
+            self,
+            "✅ Massutskick klart",
+            f"Alla etapper är skickade.\n\nMottagare: {total}\n"
+            f"Skickade: {sent}\nMisslyckade: {failed}",
+        )
+
+    def _mass_mail_tick(self) -> None:
+        """Körs var 30:e sekund: skicka nästa etapp när kvoten tillåter."""
+        try:
+            job = getattr(self, "_mass_job", None)
+            if job is None or self._mass_sending or job.paused:
+                return
+            if getattr(self, "_send_busy", False):
+                return
+            if self._worker is not None and self._worker.isRunning():
+                return
+            if job.done():
+                self._mass_finish()
+                return
+            due = job.next_due()
+            if due and time.time() + 0.5 >= due:
+                self._mass_send_next()
+            else:
+                self._update_mass_panel()
+        except Exception:
+            log.debug("Massutskickets tidskontroll misslyckades", exc_info=True)
+
+    def _on_mass_send_now(self) -> None:
+        """Knappen 'Skicka nästa etapp nu' – frågar om gränsen överskrids."""
+        job = getattr(self, "_mass_job", None)
+        if job is None:
+            self._status("Ingen massutskickskö är aktiv", "info")
+            return
+        if job.paused:
+            job.paused = False
+            self._mass_save()
+            self._update_mass_panel()
+        self._mass_send_next(manual=True)
+
+    def _on_mass_pause_toggled(self, checked: bool) -> None:
+        job = getattr(self, "_mass_job", None)
+        if job is None:
+            return
+        job.paused = bool(checked)
+        self._mass_save()
+        self._update_mass_panel()
+        if job.paused:
+            self._status(
+                f"⏸️ Kön pausad – {job.pending_count()} mottagare väntar", "info"
+            )
+        else:
+            self._status(
+                "▶️ Kön fortsätter – nästa etapp "
+                f"{self._mass_format_time(job.next_due())}",
+                "info",
+            )
+            self._mass_mail_tick()
+
+    def _on_mass_clear_queue(self) -> None:
+        job = getattr(self, "_mass_job", None)
+        if job is None:
+            return
+        reply = QMessageBox.question(
+            self,
+            "Ta bort kön?",
+            f"{job.pending_count()} mottagare i kön skickas då aldrig.\n\n"
+            "De som redan fått mejlet påverkas inte. Ta bort kön?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        self._mass_job = None
+        self._mass_queue().clear()
+        self._update_mass_panel()
+        self._status("🗑️ Massutskickskön är borttagen", "info")
+
+    def _mass_resume_on_start(self) -> None:
+        """Fortsätt en kö som blev kvar när appen stängdes."""
+        try:
+            job = self._mass_queue().load()
+        except Exception:
+            log.debug("Kunde inte läsa massutskickskön vid start", exc_info=True)
+            job = None
+        if job is None:
+            return
+        self._mass_job = job
+        self._update_mass_panel()
+        if job.done():
+            self._mass_finish()
+            return
+        if job.paused:
+            self._status(
+                f"📨 Massutskick pausat – {job.pending_count()} mottagare kvar i kön",
+                "info",
+            )
+            return
+        log.info(
+            "Massutskick återupptas: %d kvar av %d",
+            job.pending_count(), job.total_count(),
+        )
+        self._status(
+            f"📨 Massutskick återupptas – {job.pending_count()} av "
+            f"{job.total_count()} mottagare kvar",
+            "info",
+        )
+        self._mass_mail_tick()
+
     def _send(self, test_recipient: Optional[str] = None) -> None:
         # Lock before preflight and nested modal event loops, not just SMTP.
         if getattr(self, "_send_busy", False):
@@ -9540,6 +10010,51 @@ class MainWindow(QMainWindow):
             self._status("❌ Sändning avbruten")
             return False
 
+        # (#F64) Webhotellets gräns: hellre dela upp utskicket än att skicka
+        # allt på en gång och bli avstängd av servern.
+        limits = self._mass_limits_for(params.get("sender_profile"))
+        if limits.active():
+            existing = getattr(self, "_mass_job", None)
+            if existing is not None and existing.done():
+                self._mass_finish()
+                existing = None
+            if existing is not None:
+                # Två köer samtidigt skulle skriva över varandra.
+                QMessageBox.warning(
+                    self,
+                    "Ett massutskick pågår",
+                    f"Det finns redan ett massutskick med "
+                    f"{existing.pending_count()} mottagare kvar i kön.\n\n"
+                    "Låt kön gå klart, eller ta bort den i steg ④, innan du "
+                    "startar ett nytt massutskick.",
+                )
+                return False
+            now = time.time()
+            # Kvoten räknas i mejl: varje mottagare får ett eget, så antalet
+            # meddelanden är antalet adresser (egen To/arkivkopia räknas inte).
+            message_count = len(recipients_to) + len(recipients_bcc)
+            plans = plan_batches(message_count, limits, self._mass_times(), now)
+            # Fler än en etapp, eller en första etapp som ligger framåt i tiden
+            # (kvoten är redan använd) → kön tar över i stället för att skicka.
+            if len(plans) > 1 or (plans and plans[0].start_at > now + 1):
+                reply = QMessageBox.question(
+                    self,
+                    "Dela upp utskicket?",
+                    self._mass_plan_summary(plans, limits, now)
+                    + "\n\nKön sparas och fortsätter även om appen stängs.\n\n"
+                    "Skicka första etappen nu?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    self._status("❌ Sändning avbruten", "info")
+                    return False
+                self._last_send_params = dict(params)
+                self._set_send_buttons_enabled(False)
+                # False = kön väntar på att kvoten fylls på; låset släpps så
+                # att användaren kan fortsätta arbeta medan kön vilar.
+                return bool(self._mass_start(params, limits))
+
         self._last_send_params = dict(params)
         self._set_send_buttons_enabled(False)
         self._status("⏳ Skickar…", "warning")
@@ -9625,6 +10140,12 @@ class MainWindow(QMainWindow):
             self._release_send_lock()
 
     def _handle_send_done(self, result: SendResult) -> None:
+        # (#F64) En etapp i massutskicket bokförs i kön i stället för att
+        # tömma formuläret och påstå att allt är klart.
+        if getattr(self, "_mass_sending", False):
+            self._mass_sending = False
+            if self._mass_batch_finished(result):
+                return
         success = bool(getattr(result, "success", False))
 
         if self._tray_ref is not None and hasattr(
@@ -9693,6 +10214,11 @@ class MainWindow(QMainWindow):
             self._release_send_lock()
 
     def _handle_send_err(self, message: str) -> None:
+        # (#F64) Ett fel i en etapp pausar kön – inget skickas vidare i tysthet.
+        if getattr(self, "_mass_sending", False):
+            self._mass_sending = False
+            self._mass_batch_failed(message)
+            return
         if self._tray_ref is not None and hasattr(
             self._tray_ref, "update_icon"
         ):

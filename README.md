@@ -44,6 +44,10 @@ rättighetsinnehavares villkor. Licens: se `LICENSE`.
   Genväg: `Ctrl+Shift+C`
 - 🔄 **Uppdatering från GitHub Releases** – verifieras med SHA-256 innan
   något installeras; sparade uppgifter rörs aldrig
+- 📨 **Massutskick i etapper** – ett brev utan `::platshållare::` går att skicka till
+  en hel lista. Ange webhotellets gräns i avsändarprofilen (t.ex. 300 mejl/timme)
+  och appen delar upp utskicket: resten skickas automatiskt när kvoten fyllts på
+  igen. Kön sparas och fortsätter även om appen stängs
 - 🫧 **Luftig layout som anpassar sig** – marginaler och radavstånd kommer från en
   skala som väljer kompakt, normal eller luftig efter fönsterstorlek och textskala.
   Inställningen **Luftig layout** stänger av den utan omstart; skickaflödet hålls
