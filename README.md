@@ -44,6 +44,11 @@ rättighetsinnehavares villkor. Licens: se `LICENSE`.
   Genväg: `Ctrl+Shift+C`
 - 🔄 **Uppdatering från GitHub Releases** – verifieras med SHA-256 innan
   något installeras; sparade uppgifter rörs aldrig
+- 🔗 **Mallar bundna till avsändarprofilen** – välj vilka mallar ett bolag får
+  skicka. Övriga mallar syns inte när profilen är vald, och sändningen stoppas om
+  mall och profil inte hör ihop
+- 📒 **Adressbok som använder skärmen** – kategorier, kontakter och en detaljpanel
+  sida vid sida, med luft mellan raderna och maximerbart fönster
 - 📨 **Massutskick i etapper** – ett brev utan `::platshållare::` går att skicka till
   en hel lista. Ange webhotellets gräns i avsändarprofilen (t.ex. 300 mejl/timme)
   och appen delar upp utskicket: resten skickas automatiskt när kvoten fyllts på

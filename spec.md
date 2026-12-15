@@ -3040,3 +3040,10 @@ Användaren valde från redan-valda: tema-knapp (§34 #6) och tydligare
 - Steg ④ visar etapplanen ("420 mottagare delas i 2 etapper: 300 nu + 120 kl 15:20"), och när gränsen delar upp utskicket skapas en kö i stället för en direkt sändning. Panelen visar `x/y skickade, n kvar`, nästa etapp, **Skicka nästa etapp nu** (varnar om kvoten överskrids), **Pausa/Fortsätt** och **Ta bort kön**. En timer kontrollerar var 30:e sekund och kön återupptas automatiskt vid start.
 - Brev utan platshållare: en mall med bara `ÄMNE:` + brödtext skickas oförändrad till varje mottagare, med profilens avsändare och signatur. Exempelmall: `Mallar/Exempel – Informationsbrev utan fält.txt`.
 - Tester: `tests/test_mail_quota.py`, `tests/test_mass_mail_queue.py`, `tests/test_mass_mail_flow.py`. Version 1.0.0, bygg 2026102410.
+
+### V7.71 – luftig adressbok och mallar bundna till profilen
+- `AddressBookDialog` (`script/recipients.py`): tre paneler (kategorier, kontakter, detaljpanel), luft ur `ui/spacing.metrics()`, rubrikkort med sökning/sortering/ny kontakt, fot med status, gruppåtgärd och primärknapp. Öppnas 1180×780, `showEvent` skalar till 96 % av skärmen (min 1000×680), maximerbar, storlekshandtag, `setMinimumSize(520, 400)` kvar.
+- Detaljpanel: `_build_details_pane()` + `_update_details()` visar markerad kontakt (avatar, namn, e-post, företag, kategori) med Lägg till i To, Redigera och Ta bort; flera markerade visar antal.
+- `core/template_bindings.py` (Qt-fri): `normalize_rules`, `can_send`, `allowed_profile_ids`, `set_profile_access`, `set_profile_templates`, `allow_everything`, `templates_for_profile`, `blocked_templates`, `access_map`, `profile_summary`, `template_summary`. En enda motor: `core.send_safety.template_allowed`.
+- UI: profilkortet har **Mallar för profilen** med `🔗 Välj mallar …` (krysslista + "alla mallar"), steg ① visar `🔗 Mallen hör till: …`, steg ④ visar röd varning vid fel par, mallistan filtreras per profil och förhandskontrollen blockerar med `profile_template`.
+- Tester: `tests/test_template_bindings.py`, `tests/test_template_binding_ui.py`, `tests/test_address_book_layout.py`. Version 1.0.0, bygg 2026102411.

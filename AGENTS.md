@@ -177,6 +177,21 @@ Ett stort utskick får aldrig spränga kontots kvot, och får aldrig tappas bort
 - **Etappens resultat är inte hela utskicket.** `_handle_send_done`/`_handle_send_err` måste känna igen `_mass_sending` och bokföra i kön – annars töms formuläret och appen påstår att allt är skickat efter första etappen.
 - **Brev utan platshållare är en förstklassig mall.** En mall med bara `ÄMNE:` och brödtext ska gå att skicka till hundratals mottagare: inga fält att fylla i, ämnet lämnas orört (ingen modell/reg läggs till när värdena saknas), och signatur + avsändare kommer från profilen. Exempel: `Mallar/Exempel – Informationsbrev utan fält.txt`, vaktat av `tests/test_mass_mail_flow.py`.
 
+## 19f. HÅRD REGEL – Adressboken ska använda skärmen, inte gömma sig (#F65)
+Adressboken är den dialog användaren arbetar i längst – den får aldrig kännas trång:
+
+- **Luften kommer från skalan.** `AddressBookDialog._air()` läser `ui/spacing.metrics()` (page/section/row/label_gap). Inga nya magiska marginaler i dialogen.
+- **Tre paneler, ingen tom yta.** Kategorier | kontakter | detaljpanel (`_build_details_pane`). Detaljpanelen visar markerad kontakt (namn, e-post, företag, kategori) och knapparna Lägg till i To / Redigera / Ta bort. Splittern har stretch 1 på kontaktlistan och `setSizes([240, 640, 340])`.
+- **Helskärm.** `showEvent` kallar `fit_dialog_to_screen(self, fraction=0.96, min_width=1000, min_height=680)`, fönstret kan maximeras/minimeras och har storlekshandtag. `setMinimumSize(520, 400)` **måste** stå kvar – `tests/test_screen_fit_wiring.py` kräver att ingen dialog kräver mer än 1024×600.
+
+## 19g. HÅRD REGEL – Mall och avsändarprofil ska höra ihop (#F65)
+Fel brev från fel bolag är det dyraste misstaget appen kan göra. Därför:
+
+- **En regel, en motor.** `template_profile_rules` = `{mallnamn: [profil-id]}`. Saknad mall = alla får, tom lista = ingen får. All kontroll går genom `core.send_safety.template_allowed`; `core.template_bindings` får bara bygga och läsa reglerna, aldrig tolka dem själv.
+- **Reglerna får inte muteras.** `set_profile_access`/`set_profile_templates`/`allow_everything` returnerar **nya** regler; anroparen ansvarar för att spara och rulla tillbaka vid misslyckat `settings.save()`.
+- **Aldrig öppna en spärr av misstag.** Att släppa en profil fri får bara ta bort *den* profilen ur reglerna, och en regel som tillåter alla profiler städas bort (den är ingen begränsning).
+- **Synligt överallt.** Profilkortet visar `🔗 N av M mallar`, steg ① visar `🔗 Mallen hör till: …`, steg ④ visar en röd varning när mallen inte hör till profilen, mallistan filtreras per profil, och förhandskontrollen lägger blockeraren `profile_template`. Ingen av dessa får tas bort – de är fyra lager av samma skydd.
+
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 
 - **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen

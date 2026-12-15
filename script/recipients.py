@@ -1063,10 +1063,18 @@ class AddressBookDialog(QDialog):
 
         self.setWindowTitle("📒 Adressbok")
         self.setModal(True)
-        # (v5.6) Skärmanpassad storlek: fyller skärmen i stället för att
-        # kräva scrollande på små/HiDPI-skärmar.
+        # (v5.6/#F65) Adressboken ska använda skärmen: den öppnas stor, kan
+        # maximeras och har handtag i hörnet. Minsta storlek hålls låg (den
+        # riktiga anpassningen sker i showEvent) så att dialogen aldrig kräver
+        # mer än en liten skärm klarar.
         self.setMinimumSize(520, 400)
-        self.resize(860, 620)
+        self.resize(1180, 780)
+        self.setSizeGripEnabled(True)
+        try:
+            self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+            self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        except Exception:
+            log.debug("Kunde inte sätta fönsterknappar", exc_info=True)
         # (v5.6) Skärmanpassning sker först när dialogen visas (showEvent), så
         # att den aldrig töjs ut på en skärm som inte är användarens.
         self._screen_fitted = False
@@ -1092,7 +1100,7 @@ class AddressBookDialog(QDialog):
         self._screen_fitted = True
         try:
             from ui.screen_fit import fit_dialog_to_screen
-            fit_dialog_to_screen(self, fraction=0.94, min_width=760, min_height=520)
+            fit_dialog_to_screen(self, fraction=0.96, min_width=1000, min_height=680)
         except Exception:
             log.debug("undantag ignorerat", exc_info=True)
 
@@ -1101,11 +1109,56 @@ class AddressBookDialog(QDialog):
             return self._style.get_colors()
         return get_colors("dark")
 
+    def _air(self) -> Dict[str, int]:
+        """Luftmått ur den gemensamma skalan (#F63), med trygg fallback."""
+        defaults = {"page": 16, "section": 14, "row": 10, "control": 8, "label_gap": 16}
+        try:
+            from ui import spacing
+
+            values = spacing.metrics()
+            for key in defaults:
+                defaults[key] = int(values.get(key, defaults[key]))
+        except Exception:
+            log.debug("Kunde inte läsa avståndsskalan", exc_info=True)
+        return defaults
+
     def _build_ui(self) -> None:
+        """Luftig helskärmslayout: rubrikrad, tre paneler och en tydlig fot.
+
+        Vänster: kategorier. Mitten: kontakterna. Höger: vald kontakt med
+        åtgärder. Panelen till höger fyller den plats som förut blev tom,
+        så att dialogen känns fri i stället för trång.
+        """
         from ui.responsive import WrapLayout
+
+        air = self._air()
         layout = QVBoxLayout(self)
-        layout.setSpacing(6)
-        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(air["section"])
+        layout.setContentsMargins(air["page"], air["page"], air["page"], air["page"])
+
+        # ── Rubrik + sökrad ──────────────────────────────────────────
+        header = QFrame()
+        header.setProperty("cssClass", "card")
+        header_box = QVBoxLayout(header)
+        header_box.setContentsMargins(air["label_gap"], air["section"], air["label_gap"], air["section"])
+        header_box.setSpacing(air["row"])
+
+        title_row = QHBoxLayout()
+        title_row.setSpacing(air["row"])
+        title = QLabel("📒 Adressbok")
+        title.setStyleSheet("font-size: 17pt; font-weight: bold;")
+        title_row.addWidget(title)
+        self._header_count = QLabel("")
+        self._header_count.setProperty("cssClass", "subtext")
+        title_row.addWidget(self._header_count)
+        title_row.addStretch(1)
+
+        btn_new = QPushButton("➕ Ny kontakt")
+        btn_new.setProperty("cssClass", "success")
+        btn_new.setMinimumHeight(34)
+        btn_new.clicked.connect(self._add_new)
+        title_row.addWidget(btn_new)
+        header_box.addLayout(title_row)
 
         top = WrapLayout()
         search_label = QLabel("🔍")
@@ -1113,10 +1166,8 @@ class AddressBookDialog(QDialog):
         top.addWidget(search_label)
 
         self._search = QLineEdit()
-        self._search.setPlaceholderText(
-            "Sök namn, e-post, företag eller kategori…"
-        )
-        self._search.setMinimumHeight(30)
+        self._search.setPlaceholderText("Sök namn, e-post, företag eller kategori…")
+        self._search.setMinimumHeight(34)
         self._search.textChanged.connect(lambda *_: self._search_timer.start())
         top.addWidget(self._search)
 
@@ -1132,57 +1183,41 @@ class AddressBookDialog(QDialog):
             "Kategori (A-Ö)",
             "Kategori (Ö-A)",
         ])
-        self._sort_cb.setMinimumHeight(30)
-        self._sort_cb.currentIndexChanged.connect(
-            lambda *_: self._populate_contacts()
-        )
+        self._sort_cb.setMinimumHeight(34)
+        self._sort_cb.currentIndexChanged.connect(lambda *_: self._populate_contacts())
         top.addWidget(self._sort_cb)
+        header_box.addLayout(top)
+        layout.addWidget(header)
 
-        btn_new = QPushButton("➕ Ny kontakt")
-        btn_new.setProperty("cssClass", "success")
-        btn_new.setMinimumHeight(30)
-        btn_new.clicked.connect(self._add_new)
-        top.addWidget(btn_new)
-
-        layout.addLayout(top)
-
+        # ── Tre paneler ──────────────────────────────────────────────
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(air["row"])
 
         self._cat_list = QListWidget()
-        self._cat_list.setMinimumWidth(160)
-        self._cat_list.setMaximumWidth(280)
-        self._cat_list.currentItemChanged.connect(
-            lambda *_: self._on_category_changed()
-        )
-        # (v5.5) Högerklick på kategori: lägg till hela gruppen / sortera
-        self._cat_list.setContextMenuPolicy(
-            Qt.ContextMenuPolicy.CustomContextMenu
-        )
-        self._cat_list.customContextMenuRequested.connect(
-            self._show_category_context_menu
-        )
+        self._cat_list.setMinimumWidth(200)
+        self._cat_list.setMaximumWidth(340)
+        self._cat_list.setSpacing(2)
+        self._cat_list.currentItemChanged.connect(lambda *_: self._on_category_changed())
+        self._cat_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._cat_list.customContextMenuRequested.connect(self._show_category_context_menu)
         splitter.addWidget(self._cat_list)
 
         self._right_stack = QStackedWidget()
 
         self._contact_list = QListWidget()
         self._contact_list.setUniformItemSizes(True)
-        self._contact_list.setSelectionMode(
-            QListWidget.SelectionMode.ExtendedSelection
-        )
-        self._contact_list.setContextMenuPolicy(
-            Qt.ContextMenuPolicy.CustomContextMenu
-        )
-        self._contact_list.customContextMenuRequested.connect(
-            self._show_contact_context_menu
-        )
+        self._contact_list.setSpacing(2)
+        self._contact_list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self._contact_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._contact_list.customContextMenuRequested.connect(self._show_contact_context_menu)
         self._contact_list.itemSelectionChanged.connect(self._update_info)
         self._contact_list.itemDoubleClicked.connect(self._on_double_click)
         self._right_stack.addWidget(self._contact_list)
 
         empty_widget = QWidget()
         empty_layout = QVBoxLayout(empty_widget)
+        empty_layout.setSpacing(air["row"])
         empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_icon = QLabel("📭")
         empty_icon.setStyleSheet("font-size: 64pt;")
@@ -1198,12 +1233,18 @@ class AddressBookDialog(QDialog):
         self._right_stack.addWidget(empty_widget)
 
         splitter.addWidget(self._right_stack)
+        splitter.addWidget(self._build_details_pane())
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        layout.addWidget(splitter)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([240, 640, 340])
+        layout.addWidget(splitter, stretch=1)
 
+        # ── Status och kontaktåtgärder ───────────────────────────────
         info_row = WrapLayout()
         self._info_lbl = QLabel("")
+        self._info_lbl.setWordWrap(True)
+        self._info_lbl.setProperty("cssClass", "subtext")
         info_row.addWidget(self._info_lbl)
 
         btn_all = QPushButton("☑ Markera alla")
@@ -1222,10 +1263,9 @@ class AddressBookDialog(QDialog):
         btn_delete.setProperty("cssClass", "danger")
         btn_delete.clicked.connect(self._delete_selected)
         info_row.addWidget(btn_delete)
-
         layout.addLayout(info_row)
 
-        # (v5.5) Lägg till HELA kategorin/adressboken direkt i To/Bcc
+        # (v5.5) Lägg till HELA kategorin/adressboken direkt i To
         group_row = WrapLayout()
         self._group_actions_label = QLabel("")
         self._group_actions_label.setStyleSheet("font-weight: bold;")
@@ -1233,19 +1273,16 @@ class AddressBookDialog(QDialog):
 
         self._btn_all_to = QPushButton("➕ Lägg till alla")
         self._btn_all_to.setProperty("cssClass", "accent")
-        self._btn_all_to.setMinimumHeight(34)
-        self._btn_all_to.clicked.connect(
-            lambda: self._emit_add_all("to")
-        )
+        self._btn_all_to.setMinimumHeight(36)
+        self._btn_all_to.clicked.connect(lambda: self._emit_add_all("to"))
         group_row.addWidget(self._btn_all_to)
-
         layout.addLayout(group_row)
 
         self._feedback_lbl = QLabel(
             "Välj kontakter och klicka Lägg till markerade – varje mottagare "
             "får ett eget mejl. Dialogen stannar öppen."
         )
-        self._feedback_lbl.setWordWrap(False)
+        self._feedback_lbl.setWordWrap(True)
         self._feedback_lbl.setProperty("cssClass", "subtext")
         layout.addWidget(self._feedback_lbl)
 
@@ -1253,28 +1290,140 @@ class AddressBookDialog(QDialog):
         separator.setFrameShape(QFrame.Shape.HLine)
         layout.addWidget(separator)
 
-        button_bar = WrapLayout()
+        button_bar = QHBoxLayout()
+        button_bar.setSpacing(air["row"])
         btn_cancel = QPushButton("❌ Avbryt")
         btn_cancel.setProperty("cssClass", "danger")
-        btn_cancel.setMinimumHeight(32)
+        btn_cancel.setMinimumHeight(38)
         btn_cancel.clicked.connect(self._on_cancel)
         button_bar.addWidget(btn_cancel)
 
         btn_done = QPushButton("✅ Klar")
-        btn_done.setMinimumHeight(32)
+        btn_done.setMinimumHeight(38)
         btn_done.clicked.connect(self._on_done)
         button_bar.addWidget(btn_done)
 
-        button_bar.addStretch()
+        button_bar.addStretch(1)
 
         btn_to = QPushButton("➕ Lägg till markerade")
         btn_to.setProperty("cssClass", "accent")
-        btn_to.setMinimumHeight(32)
+        btn_to.setMinimumHeight(40)
         btn_to.setDefault(True)
         btn_to.clicked.connect(self._on_add_to)
         button_bar.addWidget(btn_to)
-
         layout.addLayout(button_bar)
+
+    def _build_details_pane(self) -> QWidget:
+        """Högerpanel: vald kontakt med stora, läsbara rader och åtgärder."""
+        air = self._air()
+        panel = QFrame()
+        panel.setProperty("cssClass", "card")
+        panel.setMinimumWidth(300)
+        panel.setMaximumWidth(460)
+        box = QVBoxLayout(panel)
+        box.setContentsMargins(air["label_gap"], air["label_gap"], air["label_gap"], air["label_gap"])
+        box.setSpacing(air["row"])
+
+        self._detail_avatar = QLabel("👤")
+        self._detail_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._detail_avatar.setStyleSheet("font-size: 34pt;")
+        box.addWidget(self._detail_avatar)
+
+        self._detail_name = QLabel("Ingen kontakt vald")
+        self._detail_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._detail_name.setWordWrap(True)
+        self._detail_name.setStyleSheet("font-size: 14pt; font-weight: bold;")
+        box.addWidget(self._detail_name)
+
+        self._detail_email = QLabel("")
+        self._detail_email.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._detail_email.setWordWrap(True)
+        self._detail_email.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        box.addWidget(self._detail_email)
+
+        self._detail_meta = QLabel("")
+        self._detail_meta.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._detail_meta.setWordWrap(True)
+        self._detail_meta.setProperty("cssClass", "subtext")
+        box.addWidget(self._detail_meta)
+
+        self._detail_note = QLabel("")
+        self._detail_note.setWordWrap(True)
+        box.addWidget(self._detail_note)
+
+        box.addStretch(1)
+
+        self._btn_detail_add = QPushButton("➕ Lägg till i To")
+        self._btn_detail_add.setProperty("cssClass", "accent")
+        self._btn_detail_add.setMinimumHeight(38)
+        self._btn_detail_add.clicked.connect(self._on_add_to)
+        box.addWidget(self._btn_detail_add)
+
+        self._btn_detail_edit = QPushButton("✏️ Redigera kontakt")
+        self._btn_detail_edit.setMinimumHeight(34)
+        self._btn_detail_edit.clicked.connect(self._edit_selected)
+        box.addWidget(self._btn_detail_edit)
+
+        self._btn_detail_delete = QPushButton("🗑️ Ta bort kontakt")
+        self._btn_detail_delete.setProperty("cssClass", "danger")
+        self._btn_detail_delete.setMinimumHeight(34)
+        self._btn_detail_delete.clicked.connect(self._delete_selected)
+        box.addWidget(self._btn_detail_delete)
+        return panel
+
+    def _update_details(self) -> None:
+        """Fyll högerpanelen med den kontakt som är markerad."""
+        if not hasattr(self, "_detail_name"):
+            return
+        contacts = self._selected_contacts()
+        if len(contacts) == 1:
+            contact = contacts[0]
+            self._detail_avatar.setText(contact.initials() or "👤")
+            self._detail_name.setText(contact.name or contact.email)
+            self._detail_email.setText(contact.email)
+            meta_parts: List[str] = []
+            if contact.company:
+                meta_parts.append(contact.company)
+            meta_parts.append(
+                ", ".join(contact.categories) if contact.categories else "Okategoriserad"
+            )
+            self._detail_meta.setText(" · ".join(meta_parts))
+            self._detail_note.setText(str(getattr(contact, "note", "") or ""))
+            for button in (
+                getattr(self, "_btn_detail_add", None),
+                getattr(self, "_btn_detail_edit", None),
+                getattr(self, "_btn_detail_delete", None),
+            ):
+                if button is not None:
+                    button.setEnabled(True)
+            self._btn_detail_add.setText("➕ Lägg till i To")
+            return
+        if len(contacts) > 1:
+            self._detail_avatar.setText("👥")
+            self._detail_name.setText(f"{len(contacts)} kontakter markerade")
+            self._detail_email.setText("")
+            self._detail_meta.setText("Alla läggs till som egna mottagare")
+            self._detail_note.setText("")
+            self._btn_detail_add.setEnabled(True)
+            self._btn_detail_add.setText(f"➕ Lägg till alla {len(contacts)}")
+            self._btn_detail_edit.setEnabled(False)
+            self._btn_detail_delete.setEnabled(True)
+            return
+        self._detail_avatar.setText("👤")
+        self._detail_name.setText("Ingen kontakt vald")
+        self._detail_email.setText("")
+        self._detail_meta.setText("Markera en kontakt i listan för att se uppgifterna.")
+        self._detail_note.setText("")
+        for button in (
+            getattr(self, "_btn_detail_add", None),
+            getattr(self, "_btn_detail_edit", None),
+            getattr(self, "_btn_detail_delete", None),
+        ):
+            if button is not None:
+                button.setEnabled(False)
+        self._btn_detail_add.setText("➕ Lägg till i To")
 
     # ── Kategorisidopanel ──────────────────────────────────────────
     def _populate_categories(self) -> None:
@@ -1519,6 +1668,11 @@ class AddressBookDialog(QDialog):
             f"{total} totalt · Kategori: {current_category} · "
             f"Sortering: {sort_mode}"
         )
+        header_count = getattr(self, "_header_count", None)
+        if header_count is not None:
+            header_count.setText(f"{visible} synliga · {total} kontakter i adressboken")
+        # Högerpanelen visar den markerade kontakten (namn, adress, företag).
+        self._update_details()
 
     def _get_selected_emails(self) -> List[str]:
         emails: List[str] = []

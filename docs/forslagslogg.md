@@ -75,11 +75,11 @@ Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, i
 9. **`#F59` – Läsbara namn på alla ikonknappar**: Varje knapp som bara visar en symbol (🔄, 📋, ⚙) får ett `accessibleName`, ett verktygstips och en text för skärmläsare, så att appen går att använda med NVDA/Narrator och inte bara med mus.
 10. **`#F60` – Ämnesförslag från tidigare utskick**: När ämnesfältet fokuseras visas de senaste 10 ämnesraderna som förslag, så att en återkommande förfrågan får samma formulering som förra gången utan att skrivas om.
 
-## Tillägg `#F61`–`#F64` – beställda direkt i chatten (2026-11-24)
+## Tillägg `#F61`–`#F65` – beställda direkt i chatten (2026-11-24)
 
-`#F61`–`#F64` kom som egna önskemål mellan omgångarna. De står därför som
+`#F61`–`#F65` kom som egna önskemål mellan omgångarna. De står därför som
 punktlista utanför tio-grupperna (regeln om tio nya per omgång gäller fortfarande),
-och Omgång 13 börjar på `#F65`.
+och Omgång 13 börjar på `#F66`.
 
 - **`#F61` – "Kopiera dagens loggar" i Loggar-fliken**: En knapp kopierar **alla dagens loggrader och ingenting annat** – `app.log`, `startup.log`, `errors.log` samt rader som redan roterats till `logs/archive/<dagens datum>/` – till urklipp med rubriker, filstorlek, version och bygg-id. Rader från tidigare dygn filtreras bort, även ur `errors.log` (som listar öppna fel över flera dagar: en post följer med bara om den senast setts idag). En andra knapp maskerar e-postadresser (`***@domän`) före kopiering, och `Ctrl+Shift+C` gör samma sak på Loggar-fliken.
 
@@ -89,9 +89,11 @@ och Omgång 13 börjar på `#F65`.
 
 - **`#F64` – Massutskick utan platshållare, i etapper enligt webhotellets gräns**: Ett brev som informationsbrevet om elarbeten – bara ämne och brödtext, inga `::platshållare::` – går nu att skicka till en hel adresslista där varje mottagare får ett eget mejl med profilens avsändaradress och signatur. Gränsen ligger i avsändarprofilen (**Gräns per timme / per dygn / väntetid mellan etapper**): med 420 unika adresser och 300/timme skickas 300 direkt och resten automatiskt när timmen gått. Kön sparas i `.data/mass-mail-queue.json` och fortsätter även om appen stängs, kan pausas, tömmas eller skickas vidare manuellt, och innehåller aldrig lösenord. Ett exempelbrev utan fält finns i `Mallar/`.
 
+- **`#F65` – Luftig adressbok som använder skärmen + mallar bundna till profilen**: Adressboken öppnas nu stor (96 % av skärmen), går att maximera och har tre paneler – kategorier, kontakter och en detaljpanel för den markerade kontakten med `Lägg till i To`, `Redigera` och `Ta bort` – så att den tomma ytan blir innehåll i stället. Marginaler och radavstånd kommer från avståndsskalan (#F63). Dessutom kan en avsändarprofil bindas till sina mallar: **Inställningar → Mallar för profilen** (eller `🔗 Välj mallar …`). Bundna mallar är de enda som syns när profilen är vald, steg ① visar `🔗 Mallen hör till: …` och steg ④ varnar om mallen och profilen inte hör ihop – sändningen stoppas av förhandskontrollen, så fel brev kan inte gå ut av misstag.
+
 ### Status efter BUILD 2026102406 (2026-11-24)
 
-Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61`–`#F64` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **16 byggda · 0 öppna**.
+Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigare omgångar samt `#F61`–`#F65` som beställdes direkt i chatten. `tools/check_suggestions_status.py` svarar **16 byggda · 0 öppna**.
 
 | Id | Byggt i | Var |
 |---|---|---|
@@ -111,5 +113,6 @@ Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigar
 | `#F62` | `2026102406` | `core/relaunch.py` + `core/autostart_probe.py` + `tools/relaunch_watch.py` |
 | `#F63` | `2026102409` | `ui/spacing.py` + `ui/styles.py` + `_apply_air_spacing` |
 | `#F64` | `2026102410` | `core/mail_quota.py` + `core/mass_mail_queue.py` + steg ④ |
+| `#F65` | `2026102411` | `script/recipients.py` (adressboken) + `core/template_bindings.py` |
 
-Nästa förslagsomgång blir `#F65`–`#F74` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.
+Nästa förslagsomgång blir `#F66`–`#F75` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.

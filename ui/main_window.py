@@ -339,6 +339,7 @@ from core.mass_mail_queue import (
     job_from_params,
     queue_path as mass_queue_path,
 )
+from core import template_bindings
 from core.send_preflight import build_send_preflight
 from core.dns_checks import check_domain, normalize_domain
 from core.smtp_presets import (
@@ -3251,6 +3252,13 @@ class MainWindow(QMainWindow):
         self._tpl_badge.setProperty("cssClass", "pill")
         top.addWidget(self._tpl_badge)
         outer.addLayout(top)
+
+        # (#F65) Är mallen bunden till vissa profiler visas det direkt här.
+        self._tpl_binding_label = QLabel("")
+        self._tpl_binding_label.setWordWrap(True)
+        self._tpl_binding_label.setProperty("cssClass", "subtext")
+        self._tpl_binding_label.setVisible(False)
+        outer.addWidget(self._tpl_binding_label)
         self._template_bcc_label = QLabel()
         self._template_bcc_label.setWordWrap(True)
         outer.addWidget(self._template_bcc_label)
@@ -3607,6 +3615,13 @@ class MainWindow(QMainWindow):
         self._send_summary.setWordWrap(False)
         layout.addWidget(self._send_summary)
 
+        # (#F65) Fel mall för profilen ska synas här, inte först vid sändning.
+        self._template_profile_warning = QLabel("")
+        self._template_profile_warning.setWordWrap(True)
+        self._template_profile_warning.setVisible(False)
+        self._template_profile_warning.setStyleSheet("font-weight: bold;")
+        layout.addWidget(self._template_profile_warning)
+
         profile_row = QHBoxLayout()
         profile_row.addWidget(QLabel(tr("profile.label")))
         self._send_profile_combo = QComboBox()
@@ -3909,6 +3924,8 @@ class MainWindow(QMainWindow):
             )
             self._editor.setPlainText(f"⚠️ Fel: {exc}")
 
+        self._update_template_binding_hint()
+        self._update_template_profile_warning()
         self._tpl_badge.setText(f"✅ {name}")
         self._tpl_badge.setProperty("cssClass", "pillGreen")
         if self._tpl_badge.style() is not None:
@@ -5496,6 +5513,7 @@ class MainWindow(QMainWindow):
             f"Ämne: {subject_text}{profile_text}"
         )
         self._update_mass_plan_hint(to_n + bcc_n)
+        self._update_template_profile_warning()
 
     # ────────────────────────────────────────────────────────────────
     # Kontakter-flik
@@ -6971,6 +6989,22 @@ class MainWindow(QMainWindow):
         limit_hint.setWordWrap(True)
         prof_form.addRow("", limit_hint)
 
+        # (#F65) Bind profilen till sina mallar – då kan fel mall inte väljas.
+        bind_row = QHBoxLayout()
+        bind_row.setSpacing(10)
+        self._profile_templates_label = QLabel("")
+        self._profile_templates_label.setWordWrap(True)
+        bind_row.addWidget(self._profile_templates_label, stretch=1)
+        self._btn_profile_templates = QPushButton("🔗 Välj mallar …")
+        self._btn_profile_templates.setToolTip(
+            "Välj vilka mallar den här avsändarprofilen får skicka. "
+            "Övriga mallar försvinner ur mallistan när profilen är vald, "
+            "så att fel brev inte kan gå ut av misstag."
+        )
+        self._btn_profile_templates.clicked.connect(self._edit_profile_templates)
+        bind_row.addWidget(self._btn_profile_templates)
+        prof_form.addRow("Mallar för profilen", bind_row)
+
         signature = QTextEdit()
         signature.setPlainText(str(self.settings.get("signature_text", "") or ""))
         signature.setMaximumHeight(96)
@@ -7939,6 +7973,8 @@ class MainWindow(QMainWindow):
             if profiles:
                 combo.setCurrentIndex(selected_index)
             combo.blockSignals(False)
+        # (#F65) Profilkortet visar hur många mallar profilen får skicka.
+        self._refresh_profile_templates_label()
 
     def _apply_sender_profile_to_settings_form(
         self, profile: Mapping[str, Any]
@@ -7958,6 +7994,7 @@ class MainWindow(QMainWindow):
                 widget.setChecked(bool(value))
         self._sync_smtp_provider_combo()
         self._refresh_signature_preview()
+        self._refresh_profile_templates_label(profile)
 
     def _refresh_signature_preview(self):
         if not hasattr(self, "_signature_preview"):
@@ -7971,6 +8008,257 @@ class MainWindow(QMainWindow):
             self._signature_preview.setHtml(html if has_signature else escape(tr("signature.empty")))
         except Exception as exc:
             self._signature_preview.setPlainText(tr("signature.error", error=str(exc)))
+
+    # ── (#F65) Koppla profilen till sina mallar ─────────────────────
+    def _profile_template_rules(self) -> Dict[str, List[str]]:
+        return template_bindings.normalize_rules(
+            self.settings.get("template_profile_rules", {})
+        )
+
+    def _all_profile_ids(self) -> List[str]:
+        try:
+            return [str(item.get("id") or "") for item in self.settings.get_sender_profiles()]
+        except Exception:
+            log.debug("Kunde inte läsa profil-id", exc_info=True)
+            return []
+
+    def _selected_settings_profile(self) -> Dict[str, Any]:
+        return self._selected_sender_profile(
+            getattr(self, "_settings_profile_combo", None)
+        )
+
+    def _refresh_profile_templates_label(self, profile: Any = None) -> None:
+        """Visa i profilkortet hur många mallar profilen får skicka."""
+        label = getattr(self, "_profile_templates_label", None)
+        if label is None:
+            return
+        try:
+            selected = profile or self._selected_settings_profile()
+            summary = template_bindings.profile_summary(
+                str(selected.get("id") or ""),
+                self._profile_template_rules(),
+                self._template_names(all_profiles=True),
+            )
+        except Exception:
+            log.debug("Kunde inte sammanfatta mallkopplingen", exc_info=True)
+            summary = ""
+        label.setText(summary)
+
+    def _edit_profile_templates(self) -> None:
+        """Dialog: kryssa i vilka mallar profilen får skicka."""
+        selected = self._selected_settings_profile()
+        profile_id = str(selected.get("id") or "")
+        if not profile_id:
+            QMessageBox.information(
+                self,
+                "Spara profilen först",
+                "Skapa och spara avsändarprofilen innan du kopplar mallar till den.",
+            )
+            return
+        names = self._template_names(all_profiles=True)
+        if not names:
+            QMessageBox.information(
+                self,
+                "Inga mallar",
+                f"Det finns inga mallar i {self._templates_dir()} att koppla.",
+            )
+            return
+
+        rules = self._profile_template_rules()
+        profiles = []
+        try:
+            profiles = [dict(item) for item in self.settings.get_sender_profiles()]
+        except Exception:
+            log.debug("Kunde inte läsa profiler", exc_info=True)
+        profile_names = {
+            str(item.get("id") or ""): str(item.get("name") or item.get("sender_email") or "")
+            for item in profiles
+        }
+        all_ids = [str(item.get("id") or "") for item in profiles]
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"🔗 Mallar för {selected.get('name') or profile_id}")
+        try:
+            from ui import spacing as _sp
+
+            air = _sp.metrics()
+        except Exception:
+            air = {"page": 18, "section": 14, "row": 10, "label_gap": 16}
+        outer = QVBoxLayout(dialog)
+        outer.setContentsMargins(
+            int(air["page"]), int(air["page"]), int(air["page"]), int(air["page"])
+        )
+        outer.setSpacing(int(air["section"]))
+
+        info = QLabel(
+            "Kryssa i de mallar som hör till den här profilen. När profilen är "
+            "vald visas bara dessa mallar i mallistan – då kan fel brev inte "
+            "skickas av misstag. Omarkerade mallar blir kvar hos sina andra "
+            "profiler."
+        )
+        info.setWordWrap(True)
+        info.setProperty("cssClass", "subtext")
+        outer.addWidget(info)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        listing = QVBoxLayout(inner)
+        listing.setSpacing(int(air["row"]))
+        boxes: List[Any] = []
+        for name in names:
+            allowed = template_bindings.can_send(name, profile_id, rules)
+            box = QCheckBox(name)
+            box.setChecked(allowed)
+            others = [
+                profile_names.get(pid, pid)
+                for pid in (template_bindings.allowed_profile_ids(name, rules) or [])
+                if pid != profile_id
+            ]
+            if others:
+                box.setToolTip("Används också av: " + ", ".join(others))
+            listing.addWidget(box)
+            boxes.append((name, box))
+        listing.addStretch(1)
+        scroll.setWidget(inner)
+        outer.addWidget(scroll, stretch=1)
+
+        free_box = QCheckBox("Profilen får använda alla mallar (ingen begränsning)")
+        free_box.setChecked(
+            not any(
+                template_bindings.is_restricted(name, rules) for name in names
+            )
+        )
+        outer.addWidget(free_box)
+
+        def _sync_free(checked: bool) -> None:
+            for _name, box in boxes:
+                box.setEnabled(not checked)
+                if checked:
+                    box.setChecked(True)
+
+        free_box.toggled.connect(_sync_free)
+        _sync_free(free_box.isChecked())
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        outer.addWidget(buttons)
+
+        try:
+            from ui.screen_fit import fit_dialog_to_screen
+
+            fit_dialog_to_screen(dialog, fraction=0.6, min_width=560, min_height=480)
+        except Exception:
+            log.debug("Kunde inte anpassa dialogen till skärmen", exc_info=True)
+
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        if free_box.isChecked():
+            updated = template_bindings.allow_everything(rules, profile_id, all_ids)
+        else:
+            updated = template_bindings.set_profile_templates(
+                rules,
+                profile_id,
+                names,
+                [name for name, box in boxes if box.isChecked()],
+                all_ids,
+            )
+        previous = self.settings.get("template_profile_rules", {})
+        self.settings.set("template_profile_rules", updated)
+        if not self.settings.save():
+            self.settings.set("template_profile_rules", previous)
+            QMessageBox.warning(
+                self, "Mallkoppling", tr("safety.save_failed")
+            )
+            return
+        self._refresh_profile_templates_label(selected)
+        self._scan_tpls()
+        self._refresh_preview()
+        self._update_template_binding_hint()
+        self._status(
+            "🔗 Mallkopplingen sparad – "
+            + template_bindings.profile_summary(profile_id, updated, names),
+            "success",
+        )
+
+    def _update_template_profile_warning(self) -> None:
+        """Varna i steg ④ om mallen inte hör till den valda profilen."""
+        label = getattr(self, "_template_profile_warning", None)
+        if label is None:
+            return
+        try:
+            name = self._last_tpl.name if self._last_tpl is not None else ""
+            profile = self._selected_sender_profile(
+                getattr(self, "_send_profile_combo", None)
+            )
+            rules = self._profile_template_rules()
+            if name and not template_bindings.can_send(
+                name, str(profile.get("id") or ""), rules
+            ):
+                owners = template_bindings.template_summary(
+                    name, rules, self._profile_name_map()
+                )
+                label.setText(
+                    f"⛔ Mallen «{name}» hör inte till profilen "
+                    f"«{profile.get('name') or '–'}» (den tillhör {owners}). "
+                    "Byt mall eller profil – annars stoppas sändningen."
+                )
+                label.setVisible(True)
+                return
+        except Exception:
+            log.debug("Kunde inte kontrollera mallkopplingen", exc_info=True)
+        label.setText("")
+        label.setVisible(False)
+
+    def _profile_name_map(self) -> Dict[str, str]:
+        try:
+            return {
+                str(item.get("id") or ""): str(
+                    item.get("name") or item.get("sender_email") or ""
+                )
+                for item in self.settings.get_sender_profiles()
+            }
+        except Exception:
+            log.debug("Kunde inte läsa profilnamn", exc_info=True)
+            return {}
+
+    def _update_template_binding_hint(self) -> None:
+        """Visa i steg ① vilka profiler den valda mallen hör till."""
+        label = getattr(self, "_tpl_binding_label", None)
+        if label is None:
+            return
+        try:
+            name = self._last_tpl.name if self._last_tpl is not None else ""
+            if not name:
+                label.setText("")
+                label.setVisible(False)
+                return
+            rules = self._profile_template_rules()
+            if not template_bindings.is_restricted(name, rules):
+                label.setText("")
+                label.setVisible(False)
+                return
+            try:
+                profiles = self.settings.get_sender_profiles()
+            except Exception:
+                profiles = []
+            profile_names = {
+                str(item.get("id") or ""): str(
+                    item.get("name") or item.get("sender_email") or ""
+                )
+                for item in profiles
+            }
+            owners = template_bindings.template_summary(name, rules, profile_names)
+            label.setText(f"🔗 Mallen hör till: {owners}")
+            label.setVisible(True)
+        except Exception:
+            log.debug("Kunde inte visa mallkopplingen", exc_info=True)
+            label.setVisible(False)
 
     def _choose_profile_color(self):
         from core.sender_profiles import normalize_profile_color
