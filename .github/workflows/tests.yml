@@ -40,6 +40,11 @@ jobs:
 
   windows-startup-syntax:
     runs-on: windows-latest
+    # (#F66) Qt-testerna på Windows kan hänga. Tidigare stod jobbet i sex
+    # timmar innan GitHub avbröt det, utan att säga vilket test som hängde.
+    # Varje testfil har nu egen tidsgräns (tools/run_windows_tests.py) och
+    # hela jobbet fälls efter 45 minuter i stället för att blockera kön.
+    timeout-minutes: 45
     strategy:
       matrix:
         host-python: ["3.12", "3.14"]

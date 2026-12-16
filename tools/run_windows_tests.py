@@ -1,6 +1,18 @@
-"""Expose Windows script-test failures as CI annotations as well as console output."""
+"""Expose Windows script-test failures as CI annotations as well as console output.
+
+(#F66) Ett hängande Qt-test fick tidigare hela Windows-jobbet att stå i sex
+timmar innan det avbröts – utan att säga *vilket* test som hängde. Nu finns
+två spärrar:
+
+* barnet dumpar alla trådars stackar med ``faulthandler`` efter
+  ``WINDOWS_STACK_DUMP_S`` sekunder (standard 600),
+* föräldern dödar barnet efter ``WINDOWS_TEST_TIMEOUT_S`` sekunder
+  (standard 900) och rapporterar en tydlig ``::error title=TIMEOUT`` med
+  sista utskriften i stället för att vänta i timmar.
+"""
 import faulthandler
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -23,9 +35,23 @@ def _ascii_workflow_arg(text: str, limit: int = 800) -> str:
     return safe.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
 
 
+def _seconds(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
 if len(sys.argv) >= 3 and sys.argv[1] == '--inner':
     report_path = Path(sys.argv[2])
     pattern = sys.argv[3] if len(sys.argv) > 3 else 'test_windows_launcher.py'
+    # Skriv ut varje tråds stack om något hänger – det är enda sättet att i
+    # efterhand se vilket test som aldrig blev klart.
+    dump_after = _seconds('WINDOWS_STACK_DUMP_S', 600)
+    try:
+        faulthandler.dump_traceback_later(dump_after, repeat=False)
+    except Exception:
+        pass
     sys.path.insert(0, str(root))
     suite = unittest.defaultTestLoader.discover(str(root / 'tests'), pattern=pattern)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
@@ -39,14 +65,30 @@ if len(sys.argv) >= 3 and sys.argv[1] == '--inner':
 pattern = sys.argv[1] if len(sys.argv) > 1 else 'test_windows_launcher.py'
 with tempfile.TemporaryDirectory() as tmp:
     report_file = Path(tmp) / 'report.json'
-    proc = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), '--inner', str(report_file), pattern],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding='utf-8',
-        errors='backslashreplace',
-    )
+    timeout = _seconds('WINDOWS_TEST_TIMEOUT_S', 900)
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), '--inner', str(report_file), pattern],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding='utf-8',
+            errors='backslashreplace',
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as expired:
+        partial = expired.output or ''
+        if isinstance(partial, bytes):
+            partial = partial.decode('utf-8', 'backslashreplace')
+        sys.stdout.write(partial)
+        sys.stdout.flush()
+        body = _ascii_workflow_arg(partial or '(ingen utskrift alls)', 850)
+        print(
+            f'::error title=TIMEOUT {pattern} ({timeout} s)::'
+            f'Testet hängde och dödades efter {timeout} s. Sista utskriften: {body}',
+            flush=True,
+        )
+        raise SystemExit(3)
     output = proc.stdout or ''
     sys.stdout.write(output)
     if not output.endswith('\n'):

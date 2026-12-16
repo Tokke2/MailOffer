@@ -203,6 +203,14 @@ Fel brev från fel bolag är det dyraste misstaget appen kan göra. Därför:
 - **Ett förväntat läge ska inte ge spårning i felloggen.** Bara `RuntimeError` (Qt-objektet borttaget under ombyggnad) fångas, och det loggas med `log.debug(...)` **utan** `exc_info=True` – annars blir varje storleksändring ett "öppet fel".
 - **Undantaget fick aldrig tysta hela beräkningen.** Felet avbröt `_apply_air_spacing()` innan luften sattes, så formulärraderna blev aldrig luftiga. `tests/test_send_flow_layout_guard.py` kör den riktiga metoden mot falska Qt-objekt och vaktar både layout-argumentet och att inget undantag läcker ut.
 
+## 19i. HÅRD REGEL – Ett hängande test ska fällas, inte väntas på (#F66)
+Windows-jobbet stod i **sex timmar** och avbröts av GitHub utan att peka ut vilket test som hängde (bygg 2026102411 och tidigare). En grön/långsam körning utan besked är värre än ett tydligt fel.
+
+- **Tidsgräns per testfil.** `tools/run_windows_tests.py` kör barnet med `timeout=WINDOWS_TEST_TIMEOUT_S` (standard 900 s) och avslutar med kod `3` vid överskridande.
+- **Beskedet ska gå att handla på.** Vid timeout skrivs `::error title=TIMEOUT <fil> (<sekunder> s)::Testet hängde …` med den sista utskriften. Barnet schemalägger `faulthandler.dump_traceback_later(WINDOWS_STACK_DUMP_S)` (standard 600 s), så alla trådars stackar finns i loggen.
+- **Jobbet får inte blockera kön.** `.github/workflows/tests.yml` har `timeout-minutes: 45` på Windows-jobbet. Höj aldrig gränsen utan att först förklara vilket test som behöver tiden.
+- **Testerna vaktar sig själva.** `tests/test_windows_runner_hang_guard.py` kräver tidsgräns, stack-dump, timeout-annotering och ett jobbtak på högst 60 minuter.
+
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 
 - **"Öppna samlad fellogg" får aldrig svara "kunde inte öppna".** Felloggen
