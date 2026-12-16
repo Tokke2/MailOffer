@@ -49,6 +49,20 @@ class RunnerSourceTests(unittest.TestCase):
         self.assertIn("faulthandler.dump_traceback_later", self.source)
         self.assertIn("WINDOWS_STACK_DUMP_S", self.source)
 
+    def test_each_test_prints_a_marker_before_running(self) -> None:
+        """Sista markören i utskriften pekar ut testet som hängde."""
+        self.assertIn("class _MarkerResult", self.source)
+        self.assertIn("print(f'[TEST] {test.id()}', flush=True)", self.source)
+
+    def test_timeout_reports_the_last_started_test(self) -> None:
+        self.assertIn("def _last_marker(", self.source)
+        self.assertIn("last_test = _last_marker(partial)", self.source)
+        self.assertIn("senaste test:", self.source)
+
+    def test_child_output_is_unbuffered(self) -> None:
+        """Utan PYTHONUNBUFFERED kommer markörerna aldrig fram vid en hängning."""
+        self.assertIn("PYTHONUNBUFFERED", self.source)
+
     def test_default_timeout_is_generous_but_bounded(self) -> None:
         self.assertIn("_seconds('WINDOWS_TEST_TIMEOUT_S', 900)", self.source)
         self.assertIn("_seconds('WINDOWS_STACK_DUMP_S', 600)", self.source)
@@ -87,6 +101,45 @@ class TimeoutBehaviourTests(unittest.TestCase):
                 self.assertIn("sover", output, "det som hann skrivas ska med i rapporten")
             else:  # pragma: no cover - hade inneburit att testet sov klart
                 self.fail(f"barnet borde ha dödats, fick returkod {proc.returncode}")
+
+
+class LastMarkerTests(unittest.TestCase):
+    """``_last_marker`` får inte importeras (modulen kör tester vid import)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import ast
+
+        tree = ast.parse(RUNNER.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "_last_marker":
+                module = ast.Module(
+                    body=[node],
+                    type_ignores=[],
+                )
+                ast.fix_missing_locations(module)
+                namespace: dict = {}
+                exec(compile(module, str(RUNNER), "exec"), namespace)  # noqa: S102
+                cls.last_marker = staticmethod(namespace["_last_marker"])
+                break
+        else:  # pragma: no cover - skyddar mot att hjälparen döps om
+            raise unittest.SkipTest("_last_marker saknas")
+
+    def test_finds_the_latest_test_id(self) -> None:
+        output = (
+            "[TEST] test_a.A.test_one\n"
+            "some noise\n"
+            "[TEST] test_wizard_ui.TestTemplateWizardUi.test_silent_restart_saves_and_restores_compose_state\n"
+            "Traceback (most recent call last):\n"
+        )
+        self.assertEqual(
+            self.last_marker(output),
+            "test_wizard_ui.TestTemplateWizardUi.test_silent_restart_saves_and_restores_compose_state",
+        )
+
+    def test_empty_output_gives_empty_marker(self) -> None:
+        self.assertEqual(self.last_marker(""), "")
+        self.assertEqual(self.last_marker("inget alls"), "")
 
 
 if __name__ == "__main__":

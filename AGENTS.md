@@ -209,7 +209,8 @@ Windows-jobbet stod i **sex timmar** och avbröts av GitHub utan att peka ut vil
 - **Tidsgräns per testfil.** `tools/run_windows_tests.py` kör barnet med `timeout=WINDOWS_TEST_TIMEOUT_S` (standard 900 s) och avslutar med kod `3` vid överskridande.
 - **Beskedet ska gå att handla på.** Vid timeout skrivs `::error title=TIMEOUT <fil> (<sekunder> s)::Testet hängde …` med den sista utskriften. Barnet schemalägger `faulthandler.dump_traceback_later(WINDOWS_STACK_DUMP_S)` (standard 600 s), så alla trådars stackar finns i loggen.
 - **Jobbet får inte blockera kön.** `.github/workflows/tests.yml` har `timeout-minutes: 45` på Windows-jobbet. Höj aldrig gränsen utan att först förklara vilket test som behöver tiden.
-- **Testerna vaktar sig själva.** `tests/test_windows_runner_hang_guard.py` kräver tidsgräns, stack-dump, timeout-annotering och ett jobbtak på högst 60 minuter.
+- **Testet ska namnges, inte gissas.** Varje test skriver `[TEST] <id>` före sig (obuffrat, `PYTHONUNBUFFERED=1` i barnets miljö) och föräldern rapporterar den sista markören i timeout-annoteringen. Första körningen med skyddet pekade ut `test_wizard_ui.py` – innan dess var hängningen namnlös i sex timmar.
+- **Testerna vaktar sig själva.** `tests/test_windows_runner_hang_guard.py` kräver tidsgräns, stack-dump, `[TEST]`-markör, timeout-annotering och ett jobbtak på högst 60 minuter.
 
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 
