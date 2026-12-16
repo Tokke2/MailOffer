@@ -36,12 +36,20 @@ def _ascii_workflow_arg(text: str, limit: int = 800) -> str:
 
 
 def _last_marker(output: str) -> str:
-    """Senaste ``[TEST] …``-raden – namnet på testet som aldrig blev klart."""
+    """Senaste ``[TEST] …``-markören – namnet på testet som aldrig blev klart.
+
+    Markören hamnar ofta *efter* unittest:s egen ``test_x (modul.Klass.test_x)
+    ... `` på samma rad (unittest skriver tre punkter utan radbrytning), så
+    den letas upp var som helst i raden – inte bara i början.
+    """
     marker = ''
     for line in (output or '').splitlines():
-        line = line.strip()
-        if line.startswith('[TEST] '):
-            marker = line[len('[TEST] '):].strip()
+        index = line.rfind('[TEST] ')
+        if index < 0:
+            continue
+        candidate = line[index + len('[TEST] '):].strip()
+        if candidate:
+            marker = candidate
     return marker
 
 
@@ -109,7 +117,7 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.stdout.flush()
         last_test = _last_marker(partial)
         body = _ascii_workflow_arg(partial or '(ingen utskrift alls)', 850)
-        where = f' – senaste test: {last_test}' if last_test else ''
+        where = f' - senaste test: {last_test}' if last_test else ''
         print(
             f'::error title=TIMEOUT {pattern} ({timeout} s){_ascii_workflow_arg(where, 120)}::'
             f'Testet hängde och dödades efter {timeout} s. Sista utskriften: {body}',

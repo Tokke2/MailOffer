@@ -137,6 +137,18 @@ class LastMarkerTests(unittest.TestCase):
             "test_wizard_ui.TestTemplateWizardUi.test_silent_restart_saves_and_restores_compose_state",
         )
 
+    def test_marker_after_unittest_prefix_is_found(self) -> None:
+        """unittest skriver ``test_x (…) ... `` utan radbrytning före vår markör."""
+        output = (
+            "test_hangs (test_wizard_ui.TestTemplateWizardUi.test_hangs) ... "
+            "[TEST] test_wizard_ui.TestTemplateWizardUi.test_hangs\n"
+            "Timeout (0:00:05)!\n"
+        )
+        self.assertEqual(
+            self.last_marker(output),
+            "test_wizard_ui.TestTemplateWizardUi.test_hangs",
+        )
+
     def test_empty_output_gives_empty_marker(self) -> None:
         self.assertEqual(self.last_marker(""), "")
         self.assertEqual(self.last_marker("inget alls"), "")
