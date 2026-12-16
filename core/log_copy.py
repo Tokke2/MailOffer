@@ -9,17 +9,22 @@ fick användaren öppna ``logs/`` i Utforskaren, leta upp tre filer, öppna dem
 och kopiera var för sig – och glömde nästan alltid ``startup.log`` eller
 ``errors.log``. Resultatet blev en halv bild och en extra fråga.
 
-Här byggs **en** text av **dagens** loggar – alla dagens rader och ingenting
-annat. Det betyder tre saker:
+Här byggs **en** text av det som behövs för felsökning (#F66):
 
-* ``logs/app.log``, ``logs/startup.log`` och ``logs/errors.log`` läses, men
-  varje fil filtreras till dagens datum. ``errors.log`` samlar **alla** öppna
-  fel och kan därför innehålla rader från tidigare dagar – de tas inte med.
+* ``logs/app.log`` och ``logs/startup.log`` filtreras till **dagens datum**.
+* ``logs/errors.log`` samlar **alla kvarvarande, ej åtgärdade fel**. Hela
+  filen följer med – även fel som först sågs en tidigare dag – eftersom de
+  fortfarande är åtgärdspunkter. Åtgärdade fel finns inte kvar i filen
+  (``core.open_errors.auto_cleanup_fixed_issues`` tar bort dem), så urvalet
+  blir automatiskt "det som fortfarande är trasigt".
 * Loggarna roterar vid midnatt och när en fil blir stor. Rader som redan
   flyttats till ``logs/archive/<dagens datum>/`` **är** dagens loggar och
   följer därför med, medan äldre dagar i arkivet lämnas utanför.
 * Övriga dagar finns kvar i ``logs/archive/`` för den som behöver dem – men de
   hör inte hemma i ett urklipp som ska förklara "vad hände idag".
+
+Sätt ``keep_open_errors=False`` för att i stället filtrera även ``errors.log``
+på dagens datum (används av test och av en strikt "bara idag"-vy).
 
 Hela modulen är Qt-oberoende så att den kan testas utan PyQt6.
 
@@ -44,7 +49,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from core.daily_logs import daily_active_log_names
+from core.daily_logs import RESERVED_ERROR_NAMES, daily_active_log_names
 from core.log_archive import filter_today_log_text
 from core.version import BUILD_ID, __version__ as APP_VERSION
 
@@ -241,6 +246,7 @@ class LogDump:
     today_only: bool = False
     day: str = ""
     dropped: int = 0
+    open_errors: int = 0
     extras: dict = field(default_factory=dict, compare=False)
 
     @property
@@ -257,6 +263,8 @@ class LogDump:
         scope = "Dagens loggtext" if self.today_only else "All loggtext"
         when = f" ({self.day})" if self.today_only and self.day else ""
         parts = [f"📋 {scope}{when} kopierad – {len(self.files)} filer, {self.chars} tecken"]
+        if self.open_errors:
+            parts.append(f"{self.open_errors} öppna fel med (alla, oavsett datum)")
         if self.dropped:
             parts.append(f"{self.dropped} äldre rader utanför urvalet")
         if self.redacted:
@@ -277,7 +285,12 @@ def _header(
     stamp = (now or datetime.now()).strftime("%Y-%m-%d %H:%M")
     lines = [
         "E-postofferten – loggtext för felsökning",
-        f"Urval: endast loggar från {day.isoformat()} (dagens loggar)" if day else "Urval: alla loggfiler på disken",
+        (
+            f"Urval: dagens loggar ({day.isoformat()}) samt alla kvarvarande, "
+            "ej åtgärdade fel"
+            if day
+            else "Urval: alla loggfiler på disken"
+        ),
         f"Kopierat: {stamp} (lokal tid)",
         f"Version: {APP_VERSION} · Bygg: {BUILD_ID}",
         f"Dator: {platform.platform()} · Python {platform.python_version()}",
@@ -306,6 +319,7 @@ def _section(
     base_dir: Path,
     *,
     day: Optional[date] = None,
+    all_open_errors: bool = False,
 ) -> Tuple[List[str], bool, int]:
     """En fil som avsnitt. ``day`` filtrerar bort rader från andra dygn."""
     text, truncated, size = read_tail(path)
@@ -319,7 +333,19 @@ def _section(
     except OSError:  # pragma: no cover - racade filer
         stamp = ""
     dropped = 0
-    if day is not None:
+    if all_open_errors and "=== ID " not in text:
+        # Tom fellogg är ett bra besked: inget är trasigt just nu.
+        text = "[Inga öppna fel – allt som rapporterats är åtgärdat.]\n" + text
+    elif all_open_errors and "=== ID " in text:
+        # Felloggen innehåller bara *öppna* fel. Här tas alla med – även de som
+        # först sågs en tidigare dag – eftersom de fortfarande är åtgärdspunkter.
+        resumed = text.count("=== ID ")
+        header_lines = [
+            f"[Alla {resumed} öppna fel är med, oavsett när de först sågs. "
+            "De försvinner automatiskt när felet är åtgärdat.]"
+        ]
+        text = "\n".join(header_lines) + "\n" + text
+    elif day is not None:
         if "=== ID " in text:
             text, dropped = filter_today_error_entries(text, today=day)
         else:
@@ -361,6 +387,7 @@ def build_dump(
     files: Optional[Iterable[Path]] = None,
     today_only: bool = True,
     today: Optional[date] = None,
+    keep_open_errors: bool = True,
 ) -> LogDump:
     """Bygg en kopieringsklar text av **dagens** loggar.
 
@@ -395,9 +422,24 @@ def build_dump(
     lines = _header(picked, base, redacted=redacted, now=now, day=scope_day)
     truncated = False
     dropped = 0
+    open_errors = 0
     for path in picked:
-        file_day = None if _is_old_archive(Path(path)) else scope_day
-        section, cut, skipped = _section(Path(path), base, day=file_day)
+        candidate = Path(path)
+        is_error_log = (
+            candidate.name in RESERVED_ERROR_NAMES
+            or candidate.name.startswith("errors.log")
+        )
+        keep_all_errors = bool(keep_open_errors and is_error_log and today_only)
+        if keep_all_errors:
+            # Öppna fel är åtgärdspunkter oavsett när de först sågs.
+            file_day = None
+        else:
+            file_day = None if _is_old_archive(candidate) else scope_day
+        section, cut, skipped = _section(
+            candidate, base, day=file_day, all_open_errors=keep_all_errors
+        )
+        if is_error_log:
+            open_errors += "".join(section).count("=== ID ")
         lines.extend(section)
         truncated = truncated or cut
         dropped += skipped
@@ -406,6 +448,19 @@ def build_dump(
     if files is None:
         present = {path.name for path in picked}
         missing = [name for name in daily_active_log_names() if name not in present]
+
+    if today_only:
+        summary = [
+            _RULE,
+            "SAMMANFATTNING",
+            _RULE,
+            f"Dagens loggfiler: {len(picked)} (app.log, startup.log, errors.log + dagens rotation)",
+            f"Öppna, ej åtgärdade fel: {open_errors}"
+            + (" (alla är med ovan, oavsett datum)" if open_errors else ""),
+            "Åtgärdade fel rensas automatiskt ur errors.log – de finns kvar i logs/archive/.",
+            "",
+        ]
+        lines.extend(summary)
 
     text = "\n".join(lines).rstrip("\n") + "\n"
     if redacted:
@@ -419,7 +474,8 @@ def build_dump(
         today_only=today_only,
         day=day.isoformat() if today_only else "",
         dropped=dropped if today_only else 0,
-        extras={"include_archive": include_archive},
+        open_errors=open_errors if today_only else 0,
+        extras={"include_archive": include_archive, "keep_open_errors": keep_open_errors},
     )
 
 

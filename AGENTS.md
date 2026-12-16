@@ -43,6 +43,7 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 ## 7. HÅRD REGEL – Dagsarkivering, 7-dagars loggrensning + app-logg & aktiv fellogg där åtgärdade fel tas bort
 - **App-logg**: i `logs/` och vyn *Dagens logg* visas endast dagens aktiva loggposter. Gårdagens och äldre loggar komprimeras och arkiveras verifierat i `logs/archive/YYYY-MM-DD/` och **raderas automatiskt efter 7 dagar** (`RETENTION_DAYS = 7` via `prune_archived_logs`).
 - **Komplett aktiv fellogg (`logs/errors.log`)**: samlar alla aktiva, ej åtgärdade fel. När ett fel blir åtgärdat (automatiskt verifierat eller markerat via `✅ Rensa åtgärdade fel` / `resolve_issues`) **tas det bort från den aktiva felloggen `logs/errors.log`**.
+- **Kopieringen följer samma gräns (#F66)**: `📋 Kopiera dagens loggar` tar dagens `app.log`/`startup.log`-rader **plus hela `errors.log`** – alla kvarvarande, ej åtgärdade fel, oavsett när de först sågs. Åtgärdade fel följer aldrig med, eftersom de inte finns kvar i filen.
 
 ## 8. HÅRD REGEL – Skärmanpassning, HiDPI-skärpa, minnes-/energisnål drift, profil-underflik, ruta-val & sorterbara/flyttbara kolumner
 - **Start i maxhöjd & anpassad bredd, minimera scroll**: utan tidigare sparad fönstergeometri startar fönstret i skärmens fulla tillgängliga höjd (`availableGeometry().height()`) med skärmanpassad bredd och kompakta marginaler.
@@ -79,6 +80,7 @@ Denna fil ligger i repots rot som gemensam sanningskälla för alla kodagenter o
 - Dagens aktiva loggar i `logs/` är **högst 3 filer**: `app.log`, `startup.log` och `errors.log` (`MAX_ACTIVE_LOG_FILES = 3` i `core/daily_logs.py`).
 - `app.log` roterar vid 5 MB **till `logs/archive/YYYY-MM-DD/`** via `DailySizeRotatingHandler` – aldrig till `app.log.1`/`app.log.2`, så antalet aktiva filer aldrig ökar. Rester från gamla rotationer flyttas dit av `archive_stray_logs()`.
 - Gårdagens loggar arkiveras verifierat (zip + innehållskontroll) och **raderas efter 7 dagar** (`RETENTION_DAYS = 7`, `prune_archived_logs`). Underhållet körs vid start, varje timme (`_log_maintenance_timer`) och via `run_daily_log_maintenance()`.
+- **Aktiva loggar ligger direkt i `logs/`, aldrig i en undermapp** – undermappen `logs/archive/` är reserverad för arkiverat material (`YYYY-MM-DD/`). `stray_active_logs()`/`archive_stray_logs()` flyttar hem rester, så antalet aktiva filer aldrig blir fler än 3.
 - `errors.log` är den **samlade felloggen med alla aktiva, ej åtgärdade fel** och arkiveras aldrig medan fel är öppna. När ett fel åtgärdats (automatiskt verifierat eller via `✅ Rensa åtgärdade fel`) tas det bort ur `errors.log` – se §7.
 
 ## 15. HÅRD REGEL – Mushjulet får ALDRIG ändra Glastyp (eller andra värdefält) & layouten ska kräva minimalt scrollande
@@ -158,6 +160,8 @@ Två saker som alltid måste vara sanna, för att en uppdatering som "ser klar u
 - **Autostarten kan testas på riktigt.** `core/autostart_probe.py` kör **exakt** det registrerade kommandot med `--autostart-probe`; den instansen skriver `.data/autostart-probe.json` och avslutar utan fönster. Knappen "Testa autostart nu…" i Inställningar kräver kvittot – ett tomt svar är ett ärligt nej, inte en gissning. Sonderingen får aldrig öppna ett extra programfönster eller röra inställningarna.
 - **Klassificeringen får aldrig kasta.** `SettingsManager.classify_autostart()`/`get_autostart_info()` returnerar `stale_path` respektive `command_error` när t.ex. `Starta EmailApp.vbs` saknas – ett undantag där skulle stoppa hela startkontrollen. OS-blockering (StartupApproved) rapporteras men kringgås **aldrig**.
 - **En beställd omstart får inte vänta för evigt.** `_finish_update_restart()` väntar högst `UPDATE_RESTART_MAX_WAIT_S = 120` sekunder på pågående sändning/dialog, och ett misslyckat sessionsparande stoppar **inte** omstarten – arbetsläget är en bekvämlighet, uppdateringen är ett krav.
+- **Autostarten verifieras och lagas vid varje start (#F66).** `core.desktop_startup.ensure_autostart(settings)` läser läget via `get_autostart_info()`, registrerar om posten när den saknas eller pekar fel och verifierar därefter. Statusarna är `off` (avstängd av användaren – rörs aldrig), `ok`, `repaired`, `blocked` (Windows tillåter inte – rapporteras, kringgås **aldrig**) och `failed`. Funktionen kastar aldrig, och `main.pyw` loggar `Autostart: status=… ok=… klass=… blocked=… command=…`.
+- **Startkedjan syns i loggen (#F66).** `core.relaunch.launch_chain_report()` kräver att `main.pyw` finns på disken (annars `ok=False`, även om kommandona går att bygga), och `log_launch_chain()` skriver `STARTKEDJA (start|omstart): startvägar=… vbs=… skript=… pythonw=… övervakare=…` till `logs/startup.log` vid start och före varje omstart – från både `main.pyw` och `_restart_app()`. En trasig uppdatering ska synas i loggen *innan* datorn startas om.
 
 ## 19d. HÅRD REGEL – Luften ska komma från en skala, inte från lösa siffror (#F63)
 Gränssnittet ska andas, men aldrig på bekostnad av att allt syns utan scroll. Därför:
@@ -191,6 +195,13 @@ Fel brev från fel bolag är det dyraste misstaget appen kan göra. Därför:
 - **Reglerna får inte muteras.** `set_profile_access`/`set_profile_templates`/`allow_everything` returnerar **nya** regler; anroparen ansvarar för att spara och rulla tillbaka vid misslyckat `settings.save()`.
 - **Aldrig öppna en spärr av misstag.** Att släppa en profil fri får bara ta bort *den* profilen ur reglerna, och en regel som tillåter alla profiler städas bort (den är ingen begränsning).
 - **Synligt överallt.** Profilkortet visar `🔗 N av M mallar`, steg ① visar `🔗 Mallen hör till: …`, steg ④ visar en röd varning när mallen inte hör till profilen, mallistan filtreras per profil, och förhandskontrollen lägger blockeraren `profile_template`. Ingen av dessa får tas bort – de är fyra lager av samma skydd.
+
+## 19h. HÅRD REGEL – Layout och widget är inte samma sak (#F66)
+`QWidget.isAncestorOf()` tar bara emot `QWidget`. Layouter (`QFormLayout`, `QVBoxLayout`, …) är **inte** widgetar, och `findChildren(QFormLayout)` returnerar just layouter.
+
+- **Fråga alltid den ägande widgeten.** `ui/main_window.py: _in_send_flow()` gör `target = widget.parentWidget()` när argumentet inte är en `QWidget`, kontrollerar `isinstance(target, QWidget)` och anropar först därefter `send_tab.isAncestorOf(target)`. En layout utan ägare (eller utan `parentWidget`) räknas som "inte i skickaflödet".
+- **Ett förväntat läge ska inte ge spårning i felloggen.** Bara `RuntimeError` (Qt-objektet borttaget under ombyggnad) fångas, och det loggas med `log.debug(...)` **utan** `exc_info=True` – annars blir varje storleksändring ett "öppet fel".
+- **Undantaget fick aldrig tysta hela beräkningen.** Felet avbröt `_apply_air_spacing()` innan luften sattes, så formulärraderna blev aldrig luftiga. `tests/test_send_flow_layout_guard.py` kör den riktiga metoden mot falska Qt-objekt och vaktar både layout-argumentet och att inget undantag läcker ut.
 
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 

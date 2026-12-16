@@ -78,10 +78,14 @@ class LogDumpTests(unittest.TestCase):
         self.assertIn("något gick fel idag", dump.text)
         self.assertIn(f"{TODAY.isoformat()} 10:00:00 | INFO | start", dump.text)
 
-    def test_header_says_today_only(self) -> None:
+    def test_header_says_today_plus_open_errors(self) -> None:
         dump = _dump(self.base)
         self.assertIn("E-postofferten – loggtext för felsökning", dump.text)
-        self.assertIn(f"Urval: endast loggar från {TODAY.isoformat()}", dump.text)
+        self.assertIn(
+            f"Urval: dagens loggar ({TODAY.isoformat()}) samt alla kvarvarande, "
+            "ej åtgärdade fel",
+            dump.text,
+        )
         self.assertIn(f"Bygg: {BUILD_ID}", dump.text)
         self.assertIn("Kopierat: 2026-11-24 14:07 (lokal tid)", dump.text)
         self.assertIn("Sekretess:", dump.text)
@@ -94,27 +98,37 @@ class LogDumpTests(unittest.TestCase):
         self.assertGreaterEqual(dump.dropped, 1)
         self.assertIn("från tidigare dagar är inte med", dump.text)
 
-    def test_errors_log_keeps_only_entries_seen_today(self) -> None:
+    def test_open_errors_are_all_included_regardless_of_age(self) -> None:
+        """(#F66) Kvarvarande fel är åtgärdspunkter – även gamla sådana."""
         dump = _dump(self.base)
-        # Ett fel som fortfarande inträffar idag hör hemma i dagens logg –
-        # även om det först sågs förra veckan (first= är dess historia).
-        self.assertIn("något gick fel idag", dump.text)
         self.assertIn("ID abc", dump.text)
-        # Ett fel som inte setts sedan i förra veckan gör det inte.
+        self.assertIn("ID def", dump.text)
+        # Felet som bara setts förra veckan är fortfarande öppet och följer med.
+        self.assertIn("gammalt fel som inte återkommit", dump.text)
+        self.assertIn("[Alla 2 öppna fel är med", dump.text)
+        self.assertEqual(dump.open_errors, 2)
+        self.assertIn("2 öppna fel med (alla, oavsett datum)", dump.status_line())
+
+    def test_keep_open_errors_false_falls_back_to_today_only(self) -> None:
+        dump = _dump(self.base, keep_open_errors=False)
+        self.assertIn("ID abc", dump.text)
         self.assertNotIn("ID def", dump.text)
         self.assertNotIn("gammalt fel som inte återkommit", dump.text)
         self.assertIn("post(er) från tidigare dagar", dump.text)
+        self.assertEqual(dump.open_errors, 1)
 
-    def test_errors_log_without_todays_entries_shows_a_note(self) -> None:
-        _write(
-            self.logs / "errors.log",
-            "OPEN ERRORS — active unfixed errors.\n"
-            f"\n=== ID old | source=app.log | first={LAST_WEEK} 08:00 | last={LAST_WEEK} 08:05 | count=1 ===\n"
-            f"{LAST_WEEK.isoformat()} 08:05:00 | ERROR | veckans gamla fel\n",
-        )
+    def test_error_log_without_open_errors_gets_a_clear_note(self) -> None:
+        _write(self.logs / "errors.log", "OPEN ERRORS — active unfixed errors.\n")
         dump = _dump(self.base)
-        self.assertNotIn("veckans gamla fel", dump.text)
-        self.assertIn("Inga rader från idag", dump.text)
+        self.assertIn("Inga öppna fel", dump.text)
+        self.assertEqual(dump.open_errors, 0)
+        self.assertNotIn("[Alla 0 öppna fel", dump.text)
+
+    def test_summary_block_reports_scope(self) -> None:
+        dump = _dump(self.base)
+        self.assertIn("SAMMANFATTNING", dump.text)
+        self.assertIn("Öppna, ej åtgärdade fel: 2", dump.text)
+        self.assertIn("Åtgärdade fel rensas automatiskt ur errors.log", dump.text)
 
     def test_todays_rotated_segment_is_included(self) -> None:
         _write(

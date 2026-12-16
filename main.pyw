@@ -759,13 +759,23 @@ def main() -> None:
 
         # Apply requested login startup once; later user opt-outs are respected.
         try:
-            from core.desktop_startup import repair_requested_autostart
+            from core.desktop_startup import ensure_autostart, repair_requested_autostart
             autostart_ok = repair_requested_autostart(settings)
+            # (2026102412) Verifiera att posten faktiskt startar appen – en
+            # uppdatering kan lämna en post som pekar på en fil som inte
+            # längre finns. Repareras här, varje start, utan att kringgå
+            # Windows egna blockeringar.
+            health = ensure_autostart(settings)
             info = settings.get_autostart_info()
-            log.info("Autostart: ok=%s wanted=%s klass=%s blocked=%s command=%s",
-                     autostart_ok, info.get('wanted'), info.get('classification'),
-                     info.get('os_blocked'), info.get('command'))
-            if not autostart_ok:
+            autostart_ok = bool(autostart_ok and health.get("healthy"))
+            log.info("Autostart: status=%s ok=%s wanted=%s klass=%s blocked=%s command=%s",
+                     health.get("status"), autostart_ok, info.get('wanted'),
+                     info.get('classification'), info.get('os_blocked'), info.get('command'))
+            if health.get("status") in ("repaired", "ok", "off", "blocked"):
+                log.info("Autostart: %s", health.get("message"))
+            else:
+                log.warning("Autostart: %s", health.get("message"))
+            if not autostart_ok and health.get("status") != "off":
                 log.warning("Autostart kunde inte aktiveras/verifieras. Kontrollera Inställningar → "
                             "Kontrollera/reparera autostart och Windows Autostart-appar. "
                             "Ingen OS-blockering har kringgåtts.")
@@ -773,6 +783,17 @@ def main() -> None:
                     "Autostart ej verifierad – se Inställningar och logs/app.log.")
         except Exception:
             log.exception("Autostartkontroll misslyckades")
+
+        # Startkedjan kontrolleras varje start: minst en väg måste fungera,
+        # annars kan varken uppdateringens omstart eller autostarten lyckas.
+        try:
+            from core import relaunch as _relaunch_check
+            _relaunch_check.log_launch_chain(
+                BASE_DIR, log, reason="start",
+                pythonw=_find_pythonw() if IS_WINDOWS else None,
+            )
+        except Exception:
+            log.exception("Startkedjekontroll misslyckades")
 
         # Startup event
         try:
@@ -909,6 +930,11 @@ def main() -> None:
                 from core import relaunch as relaunch_mod
 
                 pythonw = _find_pythonw() if IS_WINDOWS else None
+                # Skriv startkedjan före varje omstart: syns i startup.log om
+                # uppdateringen lämnar appen utan fungerande startväg.
+                relaunch_mod.log_launch_chain(
+                    BASE_DIR, log, reason="omstart", pythonw=pythonw
+                )
                 ok, command, relaunch_errors = relaunch_mod.spawn_replacement(
                     BASE_DIR,
                     pythonw=pythonw,

@@ -38,10 +38,14 @@ rättighetsinnehavares villkor. Licens: se `LICENSE`.
   registrerade kommandot och kräver ett kvitto tillbaka, i stället för att
   bara titta i registret
 - 🧰 **Felsökning i Loggar-fliken** – **📋 Kopiera dagens loggar** lägger
-  alla dagens rader (`app.log`, `startup.log`, `errors.log` och dagens
-  roterade rader) i urklipp med version och bygg-id – äldre dagar lämnas
-  utanför. **🔒 Dagens utan adresser** maskerar e-postadresser (`***@domän`).
+  dagens rader (`app.log`, `startup.log` och dagens roterade rader) **plus
+  alla kvarvarande, ej åtgärdade fel** i urklipp med version och bygg-id.
+  Åtgärdade fel följer aldrig med – de rensas automatiskt ur felloggen.
+  **🔒 Dagens utan adresser** maskerar e-postadresser (`***@domän`).
   Genväg: `Ctrl+Shift+C`
+- 🔍 **Autostart som lagar sig själv** – vid varje start verifieras att
+  autostartposten pekar på filer som finns; pekar den fel registreras den om.
+  Windows egna blockeringar rapporteras men kringgås aldrig
 - 🔄 **Uppdatering från GitHub Releases** – verifieras med SHA-256 innan
   något installeras; sparade uppgifter rörs aldrig
 - 🔗 **Mallar bundna till avsändarprofilen** – välj vilka mallar ett bolag får

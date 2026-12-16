@@ -3007,6 +3007,10 @@ class MainWindow(QMainWindow):
         try:
             from core import relaunch as relaunch_mod
 
+            relaunch_mod.log_launch_chain(
+                self._base_dir(), log, reason=f"omstart:{reason}",
+                pythonw=relaunch_mod.find_pythonw(),
+            )
             expected = relaunch_mod.installed_build_id(self._base_dir()) or APP_BUILD_ID
             relaunch_mod.write_pending_relaunch(
                 self._base_dir(),
@@ -6351,13 +6355,15 @@ class MainWindow(QMainWindow):
         self._btn_copy_all_logs.setObjectName("copyAllLogsButton")
         self._btn_copy_all_logs.setProperty("cssClass", "accent")
         self._btn_copy_all_logs.setToolTip(
-            "Kopierar ALLA dagens loggrader – app.log, startup.log, errors.log och "
-            "rader som roterats idag – till urklipp med rubriker och versionsinfo. "
-            "Äldre dagar lämnas utanför. Genväg: Ctrl+Shift+C."
+            "Kopierar dagens loggrader (app.log, startup.log och rader som roterats "
+            "idag) PLUS alla kvarvarande, ej åtgärdade fel – även sådana som först "
+            "sågs en tidigare dag. Åtgärdade fel följer inte med: de rensas "
+            "automatiskt. Rubriker, filstorlek och versionsinfo ingår. "
+            "Genväg: Ctrl+Shift+C."
         )
-        self._btn_copy_all_logs.setAccessibleName("Kopiera dagens loggar")
+        self._btn_copy_all_logs.setAccessibleName("Kopiera dagens loggar och alla öppna fel")
         self._btn_copy_all_logs.setAccessibleDescription(
-            "Lägger alla dagens loggrader i urklipp så att de kan klistras in i ett mejl eller ärende."
+            "Lägger dagens loggrader och alla ej åtgärdade fel i urklipp, redo att klistras in i ett mejl eller ärende."
         )
         self._btn_copy_all_logs.clicked.connect(self.copy_all_logs)
         buttons.addWidget(self._btn_copy_all_logs)
@@ -6365,12 +6371,15 @@ class MainWindow(QMainWindow):
         self._btn_copy_all_logs_redacted = QPushButton("🔒 Dagens utan adresser")
         self._btn_copy_all_logs_redacted.setObjectName("copyAllLogsRedactedButton")
         self._btn_copy_all_logs_redacted.setToolTip(
-            "Samma dagens loggtext, men e-postadresser maskeras (***@domän). "
-            "Namn, telefonnummer och kundtext maskeras inte – granska före delning."
+            "Samma text – dagens loggar plus alla öppna fel – men e-postadresser "
+            "maskeras (***@domän). Namn, telefonnummer och kundtext maskeras inte "
+            "– granska före delning."
         )
-        self._btn_copy_all_logs_redacted.setAccessibleName("Kopiera dagens loggar utan e-postadresser")
+        self._btn_copy_all_logs_redacted.setAccessibleName(
+            "Kopiera dagens loggar och öppna fel utan e-postadresser"
+        )
         self._btn_copy_all_logs_redacted.setAccessibleDescription(
-            "Lägger alla dagens loggrader i urklipp med e-postadresser maskerade."
+            "Lägger dagens loggrader och alla ej åtgärdade fel i urklipp med e-postadresser maskerade."
         )
         self._btn_copy_all_logs_redacted.clicked.connect(
             lambda: self.copy_all_logs(redact=True)
@@ -6456,15 +6465,20 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, 'Felsökningsrapport', 'Kunde inte spara rapporten.')
 
     def copy_all_logs(self, *, redact: bool = False) -> None:
-        """Kopiera dagens loggtext till urklipp (#F61).
+        """Kopiera dagens loggtext till urklipp (#F61, #F66).
 
-        Ett klick ska ge **alla dagens loggrader och ingenting annat**:
-        ``app.log``, ``startup.log``, ``errors.log`` samt rader som redan
-        roterats till ``logs/archive/<dagens datum>/``. Rader från tidigare
-        dygn filtreras bort (även ur ``errors.log``, som samlar öppna fel över
-        flera dagar) med rubriker, filstorlek, version och bygg-id. Därför
-        spolas loggen först – annars saknas de sista raderna i urklippet – och
-        sedan läses filerna av ``core.log_copy.build_dump``.
+        Ett klick ska ge det som behövs för felsökning:
+
+        * **alla dagens loggrader** – ``app.log``, ``startup.log`` samt rader
+          som redan roterats till ``logs/archive/<dagens datum>/``, filtrerade
+          på dagens datum, och
+        * **alla kvarvarande, ej åtgärdade fel** ur ``errors.log`` – oavsett
+          vilken dag de först sågs. Åtgärdade fel finns inte kvar där
+          (``core.open_errors.auto_cleanup_fixed_issues`` tar bort dem), så
+          urvalet blir automatiskt "det som fortfarande är trasigt".
+
+        Därför spolas loggen först – annars saknas de sista raderna i
+        urklippet – och sedan läses filerna av ``core.log_copy.build_dump``.
 
         Knappen får aldrig lämna användaren utan besked: misslyckas
         kopieringen sägs det rakt ut, och den visade texten går alltid att
@@ -10765,10 +10779,24 @@ class MainWindow(QMainWindow):
         """
         if send_tab is None:
             return False
+        # (2026102412) En layout är inte en widget: ``isAncestorOf`` kräver en
+        # QWidget. Fråga i stället layoutens ägande widget – annars kastade
+        # anropet TypeError och felet hamnade i den samlade felloggen.
+        target = widget
+        if not isinstance(target, QWidget):
+            # En layout (t.ex. QFormLayout) är inte en widget – fråga i stället
+            # widgeten som äger layouten.
+            target = widget.parentWidget() if hasattr(widget, "parentWidget") else None
+        if not isinstance(target, QWidget):
+            return False
+        if target is send_tab:
+            return True
         try:
-            return widget is send_tab or send_tab.isAncestorOf(widget)
-        except Exception:
-            log.debug("Kunde inte avgöra om widgeten ligger i skickaflödet", exc_info=True)
+            return bool(send_tab.isAncestorOf(target))
+        except RuntimeError:
+            # Qt-objektet hann tas bort under ombyggnaden. Ingen spårning här:
+            # det är ett förväntat läge, inte ett fel att åtgärda.
+            log.debug("Widgeten är borttagen – hoppar över luft")
             return True  # hellre för lite luft än scroll i skickaflödet
 
     def _apply_air_spacing(self, *, force: bool = False) -> str:

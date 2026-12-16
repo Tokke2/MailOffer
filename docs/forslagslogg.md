@@ -79,9 +79,9 @@ Ingen av punkterna nedan finns i `docs/25-produktforslag.md` (`#N01`–`#N75`, i
 
 `#F61`–`#F65` kom som egna önskemål mellan omgångarna. De står därför som
 punktlista utanför tio-grupperna (regeln om tio nya per omgång gäller fortfarande),
-och Omgång 13 börjar på `#F66`.
+och Omgång 13 börjar på `#F67`.
 
-- **`#F61` – "Kopiera dagens loggar" i Loggar-fliken**: En knapp kopierar **alla dagens loggrader och ingenting annat** – `app.log`, `startup.log`, `errors.log` samt rader som redan roterats till `logs/archive/<dagens datum>/` – till urklipp med rubriker, filstorlek, version och bygg-id. Rader från tidigare dygn filtreras bort, även ur `errors.log` (som listar öppna fel över flera dagar: en post följer med bara om den senast setts idag). En andra knapp maskerar e-postadresser (`***@domän`) före kopiering, och `Ctrl+Shift+C` gör samma sak på Loggar-fliken.
+- **`#F61` – "Kopiera dagens loggar" i Loggar-fliken**: En knapp kopierar **alla dagens loggrader och ingenting annat** – `app.log`, `startup.log`, `errors.log` samt rader som redan roterats till `logs/archive/<dagens datum>/` – till urklipp med rubriker, filstorlek, version och bygg-id. Rader från tidigare dygn filtreras bort. (Urvalet för `errors.log` ändrades i `#F66`: hela felloggen följer med, eftersom den bara innehåller ej åtgärdade fel – se nedan.) En andra knapp maskerar e-postadresser (`***@domän`) före kopiering, och `Ctrl+Shift+C` gör samma sak på Loggar-fliken.
 
 - **`#F62` – Omstart efter uppdatering och autostart som bevisar sig själva**: Uppdateringen är bara klar när den nya koden faktiskt kör. Appen skriver ett kvitto före omstarten, jämför det vid nästa start mot den build som ligger på disk och loggar uttryckligen om det blev rätt – plus en hjärtpuls som en liten övervakare (`tools/relaunch_watch.py`) använder för att starta appen om ersättaren aldrig kommer upp. Startkedjan har fyra reservvägar (wscript med full sökväg, wscript via PATH, `pythonw`, `sys.executable`). Autostarten kan nu **testas på riktigt**: knappen "Testa autostart nu…" kör exakt det registrerade kommandot med `--autostart-probe` och kräver ett kvitto tillbaka, i stället för att bara titta i registret.
 
@@ -115,4 +115,16 @@ Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigar
 | `#F64` | `2026102410` | `core/mail_quota.py` + `core/mass_mail_queue.py` + steg ④ |
 | `#F65` | `2026102411` | `script/recipients.py` (adressboken) + `core/template_bindings.py` |
 
-Nästa förslagsomgång blir `#F66`–`#F75` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.
+### Tillägg `#F66` – beställd direkt i chatten (2026-11-24)
+
+- **`#F66` – Loggdisciplin som bevisar sig: dagens loggar + alla öppna fel i urklipp, lagad autostart och synlig startkedja**: Fyra saker som hör ihop, för att felsökningen ska gå snabbt och för att en trasig uppdatering ska synas direkt.
+  1. **Felet `isAncestorOf(QFormLayout)` är borta.** `_apply_air_spacing` skickar in **layouter** till `_in_send_flow`, men `QWidget.isAncestorOf` kräver en widget. Nu frågas layoutens ägande widget (`parentWidget()`) och typen kontrolleras före anropet. Följden var större än felraden: undantaget avbröt hela luftberäkningen, så formulärraderna fick aldrig sin luft och felet upprepades vid varje storleksändring – därav 18 förekomster.
+  2. **Kopieringen byter urval.** `📋 Kopiera dagens loggar` lägger fortfarande bara **dagens** `app.log`/`startup.log`-rader i urklipp, men tar nu med **hela felloggen**: alla kvarvarande, ej åtgärdade fel, oavsett vilken dag de först sågs. Åtgärdade fel rensas automatiskt ur `errors.log` och följer därför aldrig med. Texten avslutas med `SAMMANFATTNING` (antal filer och öppna fel), felloggen inleds med `[Alla N öppna fel är med …]`, och statusraden säger `N öppna fel med (alla, oavsett datum)`.
+  3. **Autostart och omstart bevisar sig.** `core/desktop_startup.ensure_autostart()` verifierar vid varje start att autostartposten pekar på filer som finns och registrerar om den när den inte gör det – Windows egna blockeringar rapporteras som `blocked` och kringgås aldrig. `core/relaunch.launch_chain_report()`/`log_launch_chain()` skriver `STARTKEDJA …` till `logs/startup.log` vid start och före varje omstart, och räknar kedjan som trasig om `main.pyw` saknas (tidigare såg en sådan installation "frisk" ut, eftersom kommandona gick att bygga ändå).
+  4. **Loggarna ligger kvar direkt i `logs/`** – `app.log`, `startup.log`, `errors.log` (max 3 aktiva filer) – och bara arkiverat material hamnar i `logs/archive/YYYY-MM-DD/`, som rensas efter 7 dagar.
+
+| Id | Byggt i | Var |
+|---|---|---|
+| `#F66` | `2026102412` | `core/log_copy.py`, `core/desktop_startup.py`, `core/relaunch.py`, `ui/main_window.py`, `main.pyw` |
+
+Nästa förslagsomgång blir `#F67`–`#F76` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.

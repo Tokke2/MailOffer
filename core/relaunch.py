@@ -358,6 +358,95 @@ def launch_candidates(
     return _dedupe(commands)
 
 
+def launch_chain_report(
+    base,
+    *,
+    pythonw: Optional[str] = None,
+    script: Optional[str] = None,
+    launcher: Optional[str] = None,
+    platform_name: Optional[str] = None,
+    watchdog: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Kontroll av startkedjan: finns det minst en väg att starta appen?
+
+    Skrivs till ``logs/startup.log`` vid start och före varje omstart, så att
+    en uppdatering som lämnar appen utan startväg syns direkt i loggen i
+    stället för först nästa gång datorn startas om. Läser bara filsystemet.
+    """
+    base_path = Path(base)
+    script_path = Path(script) if script else base_path / SCRIPT_NAME
+    launcher_path = Path(launcher) if launcher else base_path / LAUNCHER_NAME
+    watchdog_path = Path(watchdog) if watchdog else base_path / WATCHDOG_SCRIPT
+    current_platform = platform_name if platform_name is not None else sys.platform
+    is_windows = str(current_platform).startswith("win")
+
+    resolved_pythonw = pythonw
+    if resolved_pythonw is None and is_windows:
+        try:
+            resolved_pythonw = find_pythonw()
+        except Exception:
+            resolved_pythonw = None
+
+    try:
+        commands = launch_candidates(
+            base_path,
+            pythonw=resolved_pythonw,
+            script=str(script_path),
+            launcher=str(launcher_path),
+            platform_name=current_platform,
+        )
+    except Exception:
+        commands = []
+
+    report: Dict[str, Any] = {
+        "platform": str(current_platform),
+        "script": str(script_path),
+        "launcher": str(launcher_path),
+        "launcher_exists": launcher_path.is_file(),
+        "script_exists": script_path.is_file(),
+        "pythonw": str(resolved_pythonw or ""),
+        "pythonw_exists": bool(resolved_pythonw and Path(resolved_pythonw).is_file()),
+        "watchdog": str(watchdog_path),
+        "watchdog_exists": watchdog_path.is_file(),
+        "candidates": [list(command) for command in commands],
+        # Utan skriptfilen på disken är *ingen* startväg användbar – även om
+        # kommandona går att bygga (tolkningen finns ju). Det var just det
+        # felet som gjorde att en trasig uppdatering såg frisk ut i loggen.
+        "ok": bool(commands) and script_path.is_file(),
+    }
+    report["summary"] = (
+        f"startvägar={len(commands)} vbs={'ja' if report['launcher_exists'] else 'nej'} "
+        f"skript={'ja' if report['script_exists'] else 'nej'} "
+        f"pythonw={'ja' if report['pythonw_exists'] else 'nej'} "
+        f"övervakare={'ja' if report['watchdog_exists'] else 'nej'}"
+    )
+    return report
+
+
+def log_launch_chain(base, logger=None, *, reason: str = "", **kwargs) -> Dict[str, Any]:
+    """Skriv startkedjan till startup.log (och loggen) – alltid, utan att kasta."""
+    try:
+        report = launch_chain_report(base, **kwargs)
+    except Exception:
+        if logger is not None:
+            logger.debug("Kunde inte kontrollera startkedjan", exc_info=True)
+        return {"ok": False, "summary": "startkedjan kunde inte kontrolleras", "candidates": []}
+    prefix = f"STARTKEDJA ({reason})" if reason else "STARTKEDJA"
+    line = f"{prefix}: {report['summary']}"
+    if not report["ok"]:
+        line += "  ⚠ INGEN STARTVÄG FUNGERAR"
+    try:
+        append_startup_log(base, line)
+    except Exception:
+        pass
+    if logger is not None:
+        if report["ok"]:
+            logger.info("%s – %s", line, " | ".join(" ".join(c) for c in report["candidates"]))
+        else:
+            logger.error("%s – appen kan inte startas om automatiskt", line)
+    return report
+
+
 def spawn_replacement(
     base,
     *,
