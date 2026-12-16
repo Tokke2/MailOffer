@@ -126,6 +126,6 @@ Alla tio punkterna i Omgång 12 är byggda, plus `#F24` och `#F38` från tidigar
 
 | Id | Byggt i | Var |
 |---|---|---|
-| `#F66` | `2026102416` | `core/log_copy.py`, `core/desktop_startup.py`, `core/relaunch.py`, `ui/main_window.py`, `main.pyw` |
+| `#F66` | `2026102417` | `core/log_copy.py`, `core/desktop_startup.py`, `core/relaunch.py`, `ui/main_window.py`, `main.pyw` |
 
 Nästa förslagsomgång blir `#F67`–`#F76` – helt nya punkter, och `tools/check_suggestions_status.py` ska köras först.

@@ -601,11 +601,29 @@ class TestUpdateDeferralUi(unittest.TestCase):
             later.assert_called_once()
         win._worker = None
 
-    def test_restart_aborts_if_session_cannot_be_saved(self):
+    def test_restart_survives_a_failed_session_save(self):
+        """(#F62/#F66) Arbetsläget är en bekvämlighet – uppdateringen är kravet.
+
+        Tidigare krävde testet motsatsen (att en misslyckad sparning skulle
+        stoppa omstarten), vilket lämnade användaren med gammal kod i minnet.
+        Nu ska omstarten ske ändå, och felet ska synas i loggen.
+        """
         win = self._make_window()
-        with mock.patch("core.update_session.save_session", side_effect=OSError("disk full")), mock.patch.object(win, "_restart_app") as restart:
+        win.settings.set("auto_restart_after_update", True)
+        with mock.patch(
+            "core.update_session.save_session", side_effect=OSError("disk full")
+        ), mock.patch.object(win, "_restart_app") as restart, mock.patch(
+            "ui.main_window.log"
+        ) as log_mock:
             win._finish_update_restart()
-            restart.assert_not_called()
+            restart.assert_called_once_with(reason="update")
+            self.assertTrue(
+                any(
+                    "arbetsläget" in str(call.args[0]).lower()
+                    for call in log_mock.exception.call_args_list
+                ),
+                "det misslyckade sessionsparandet ska loggas",
+            )
 
     def test_partial_update_does_not_restart(self):
         """Delvis uppdatering ska visa felet – men aldrig starta om.
