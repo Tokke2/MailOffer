@@ -608,11 +608,23 @@ class TestUpdateDeferralUi(unittest.TestCase):
             restart.assert_not_called()
 
     def test_partial_update_does_not_restart(self):
+        """Delvis uppdatering ska visa felet – men aldrig starta om.
+
+        (#F66) Testet öppnade tidigare en *riktig* modal dialog (bara
+        ``QMessageBox`` var patchad), och på Windows hängde sig därför hela
+        testsviten i 15 minuter. Nu patchas den väg som faktiskt används.
+        """
         win = self._make_window()
-        import ui.main_window as main_mod
-        with mock.patch.object(main_mod.QMessageBox, "warning"), mock.patch.object(win, "_finish_update_restart") as restart:
-            win._on_update_installed({"copied": ["a.py"], "errors": ["locked file"], "fingerprint": "not-installed"})
+        shown: list = []
+        with mock.patch.object(
+            win, "_show_update_failure", side_effect=shown.append
+        ) as failure, mock.patch.object(win, "_finish_update_restart") as restart:
+            win._on_update_installed(
+                {"copied": ["a.py"], "errors": ["locked file"], "fingerprint": "not-installed"}
+            )
             restart.assert_not_called()
+            failure.assert_called_once()
+        self.assertIn("locked file", shown[0])
         self.assertNotEqual(win.settings.get("installed_release_fingerprint"), "not-installed")
 
     def test_manual_check_prompts_immediately(self) -> None:

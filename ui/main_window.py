@@ -2493,7 +2493,20 @@ class MainWindow(QMainWindow):
             dialog = UpdateFailureDialog(
                 self, details=text, theme_engine=getattr(self, "_style", None)
             )
-            dialog.exec()
+            # (#F66) En modal ruta i ett dolt eller minimerat fönster blockerar
+            # hela uppdateringsflödet utan att någon kan stänga den – och då
+            # kan den automatiska omstarten aldrig komma igång. Då visas
+            # felet icke-modalt i stället, med besked i statusraden.
+            if self.isVisible() and not self.isMinimized():
+                dialog.exec()
+            else:
+                dialog.setModal(False)
+                dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+                dialog.show()
+                self._status(tr("update.failed_short"), "warning")
+                log.warning(
+                    "Uppdateringsfelet visas icke-modalt: fönstret är dolt/minimerat"
+                )
         except Exception:
             # Sista utväg: hellre en enkel ruta än ingen information alls.
             log.debug("Kunde inte visa uppdateringsfelet grafiskt", exc_info=True)

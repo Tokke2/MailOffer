@@ -210,7 +210,8 @@ Windows-jobbet stod i **sex timmar** och avbröts av GitHub utan att peka ut vil
 - **Beskedet ska gå att handla på.** Vid timeout skrivs `::error title=TIMEOUT <fil> (<sekunder> s)::Testet hängde …` med den sista utskriften. Barnet schemalägger `faulthandler.dump_traceback_later(WINDOWS_STACK_DUMP_S)` (standard 600 s), så alla trådars stackar finns i loggen.
 - **Jobbet får inte blockera kön.** `.github/workflows/tests.yml` har `timeout-minutes: 45` på Windows-jobbet. Höj aldrig gränsen utan att först förklara vilket test som behöver tiden.
 - **Testet ska namnges, inte gissas.** Varje test skriver `[TEST] <id>` före sig (obuffrat, `PYTHONUNBUFFERED=1` i barnets miljö) och föräldern rapporterar den sista markören i timeout-annoteringen. Första körningen med skyddet pekade ut `test_wizard_ui.py` – innan dess var hängningen namnlös i sex timmar.
-- **Testerna vaktar sig själva.** `tests/test_windows_runner_hang_guard.py` kräver tidsgräns, stack-dump, `[TEST]`-markör, timeout-annotering och ett jobbtak på högst 60 minuter.
+- **Ingen modal i ett dolt fönster.** `_show_update_failure()` får bara använda `dialog.exec()` när fönstret är synligt och inte minimerat; annars visas felet icke-modalt (`setModal(False)`, `WA_DeleteOnClose`) med besked i statusraden. En modal ruta som ingen kan stänga stoppar den automatiska omstarten – samma krav som §13. `test_partial_update_does_not_restart` patchade tidigare bara `QMessageBox`, öppnade den riktiga modalen och hängde Windows-sviten i 15 minuter.
+- **Testerna vaktar sig själva.** `tests/test_windows_runner_hang_guard.py` kräver tidsgräns, stack-dump, `[TEST]`-markör, timeout-annotering, ett jobbtak på högst 60 minuter och att det kända hänget är lagat.
 
 ## 20. HÅRD REGEL – Felloggen ska alltid gå att öppna, och uppdateringen får aldrig fastna
 

@@ -125,6 +125,18 @@ class FailureDialogSourceTests(unittest.TestCase):
         self.assertIn("_show_update_failure", self.main_src)
         self.assertIn("UpdateFailureDialog(", self.main_src)
 
+    def test_modal_is_never_opened_in_a_hidden_window(self) -> None:
+        """(#F66) En modal i ett dolt fönster blockerar uppdateringen för alltid.
+
+        Hittades genom att Windows-sviten hängde i 15 minuter på ett test som
+        öppnade dialogen medan fönstret var dolt.
+        """
+        start = self.main_src.index("def _show_update_failure")
+        block = self.main_src[start:start + 2600]
+        self.assertIn("if self.isVisible() and not self.isMinimized():", block)
+        self.assertIn("dialog.setModal(False)", block)
+        self.assertIn("WA_DeleteOnClose", block)
+
     def test_both_languages_have_the_new_strings(self) -> None:
         for key in (
             "update.failed_title",

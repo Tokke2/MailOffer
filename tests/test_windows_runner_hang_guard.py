@@ -78,6 +78,23 @@ class WorkflowTests(unittest.TestCase):
                 self.assertLessEqual(minutes, 60, line)
 
 
+class KnownHangTests(unittest.TestCase):
+    """Det test som faktiskt hängde ska vara lagat, inte bara tidsbegränsat."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.wizard = (ROOT / "tests" / "test_wizard_ui.py").read_text(encoding="utf-8")
+
+    def test_partial_update_test_patches_the_real_path(self) -> None:
+        start = self.wizard.index("def test_partial_update_does_not_restart")
+        block = self.wizard[start:start + 1500]
+        self.assertIn('_show_update_failure', block)
+        self.assertNotIn('mock.patch.object(main_mod.QMessageBox, "warning")', block)
+
+    def test_hang_is_explained_in_the_test(self) -> None:
+        self.assertIn("hängde sig", self.wizard.replace("hängde sig därför", "hängde sig"))
+
+
 class TimeoutBehaviourTests(unittest.TestCase):
     """Ett barn som hänger ska dödas – inte väntas på."""
 
